@@ -2,11 +2,15 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api import products, offers
+
+
 app = FastAPI(
     title="PriceMatch API",
     description="API сервиса сравнения цен Ozon и Wildberries",
     version="0.1.0",
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -17,11 +21,22 @@ app.add_middleware(
 )
 
 
+app.include_router(
+    products.router,
+    prefix="/api/v1",
+)
+
+app.include_router(
+    offers.router,
+    prefix="/api/v1",
+)
+
+
 @app.get("/")
 async def root():
     return {
         "message": "Welcome to PriceMatch API",
-        "status": "running"
+        "status": "running",
     }
 
 
@@ -29,5 +44,5 @@ async def root():
 async def health_check():
     return {
         "status": "healthy",
-        "service": "PriceMatch API"
+        "service": "PriceMatch API",
     }

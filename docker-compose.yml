@@ -1,0 +1,27 @@
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: pricematch-db
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: pricematch
+      POSTGRES_USER: pricematch_user
+      POSTGRES_PASSWORD: pricematch_password
+
+    ports:
+      - "55432:5432"
+
+    volumes:
+      - pricematch_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pricematch_user -d pricematch"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pricematch_postgres_data:
