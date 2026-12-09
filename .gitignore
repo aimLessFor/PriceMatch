@@ -1,25 +1,32 @@
 
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-
-# Virtual environment
-.venv/
-venv/
-
 # Environment variables
 .env
 .env.*
+!.env.example
 
-# Node
-node_modules/
-dist/
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
 
 # IDE
 .idea/
 .vscode/
+
+# Node.js
+node_modules/
+dist/
+npm-debug.log*
 
 # OS
 .DS_Store
@@ -27,3 +34,5 @@ Thumbs.db
 
 # Logs
 *.log
+
+README.md

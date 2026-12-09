@@ -7,9 +7,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models import Product, Offer
+from app.models import Product, Offer, PriceHistory
 from app.schemas.offer import OfferCreate, OfferResponse
 
+from app.schemas.price_history import (
+    PriceHistoryResponse,
+    OfferPriceUpdate,
+)
+
+from app.services.price_history_service import (
+    get_offer_price_history,
+    update_offer_price,
+)
 
 router = APIRouter(
     prefix="/offers",
@@ -42,6 +51,13 @@ def create_offer(
     )
 
     db.add(offer)
+
+    db.add(
+        PriceHistory(
+            offer=offer,
+            price=offer.price,
+        )
+    )
 
     try:
         db.commit()
@@ -80,3 +96,45 @@ def get_product_offers(
     ).all()
 
     return offers
+
+@router.get(
+    "/{offer_id}/history",
+    response_model=list[PriceHistoryResponse],
+)
+def get_offer_history_endpoint(
+    offer_id: UUID,
+    db: Session = Depends(get_db),
+):
+    offer = db.get(Offer, offer_id)
+
+    if offer is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Offer not found",
+        )
+
+    return get_offer_price_history(db, offer_id)
+
+
+@router.patch(
+    "/{offer_id}/price",
+    response_model=OfferResponse,
+)
+def update_offer_price_endpoint(
+    offer_id: UUID,
+    price_data: OfferPriceUpdate,
+    db: Session = Depends(get_db),
+):
+    offer = update_offer_price(
+        db=db,
+        offer_id=offer_id,
+        new_price=price_data.price,
+    )
+
+    if offer is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Offer not found",
+        )
+
+    return offer
