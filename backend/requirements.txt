@@ -11,3 +11,6 @@ rapidfuzz
 
 pytest
 alembic
+bcrypt
+PyJWT
+email-validator
