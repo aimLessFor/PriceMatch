@@ -16,7 +16,7 @@ FIELD_WEIGHTS = {
 }
 
 
-def normalize_text(value: str | None) -> str:
+def normalize_text(value: str | None) -> str: 
     """
     Нормализует текст перед сравнением:
     - приводит к нижнему регистру;

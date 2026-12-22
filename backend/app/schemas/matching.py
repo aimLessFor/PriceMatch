@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 
 from app.schemas.product import ProductResponse
 
+from uuid import UUID
 
 class ProductMatchingRequest(BaseModel):
     name: str = Field(min_length=1, max_length=500)
@@ -21,3 +22,11 @@ class ProductMatchItem(BaseModel):
 class ProductMatchingResponse(BaseModel):
     matches: list[ProductMatchItem]
     total: int
+
+
+class OfferLinkResponse(BaseModel):
+    message: str
+    offer_id: UUID
+    previous_product_id: UUID
+    product_id: UUID
+    marketplace: str

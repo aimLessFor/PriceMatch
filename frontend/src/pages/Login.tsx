@@ -36,7 +36,7 @@ export default function Login() {
         {error && <div className="error-box">{error}</div>}
 
         <label>
-          Логин
+          Логин или email
           <input
             value={username}
             onChange={(e) => setUsername(e.target.value)}

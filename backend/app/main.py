@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, offers, products
+from app.api import auth, offers, products, scraping
 
 app = FastAPI(
     title="PriceMatch API",
@@ -23,7 +23,7 @@ app.add_middleware(
 app.include_router(products.router, prefix="/api/v1")
 app.include_router(offers.router, prefix="/api/v1")
 app.include_router(auth.router, prefix="/api/v1")
-
+app.include_router(scraping.router, prefix="/api/v1")
 
 @app.get("/")
 async def root():

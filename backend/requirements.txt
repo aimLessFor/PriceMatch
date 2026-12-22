@@ -14,3 +14,4 @@ alembic
 bcrypt
 PyJWT
 email-validator
+beautifulsoup4

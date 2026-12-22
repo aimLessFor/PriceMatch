@@ -11,6 +11,7 @@ from app.core.security import (
 )
 from app.models.user import User
 from app.schemas.auth import TokenResponse, UserLogin, UserOut, UserRegister
+from sqlalchemy import or_
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -64,11 +65,30 @@ def register(payload: UserRegister, db: Session = Depends(get_db)):
 
 @router.post("/login", response_model=TokenResponse)
 def login(payload: UserLogin, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.username == payload.username).first()
-    if not user or not verify_password(payload.password, user.hashed_password):
+    user = (
+        db.query(User)
+        .filter(
+            or_(
+                User.username == payload.username,
+                User.email == payload.username,
+            )
+        )
+        .first()
+    )
+
+    if not user or not verify_password(
+        payload.password,
+        user.hashed_password,
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Неверный логин или пароль",
+            detail="Неверный логин, email или пароль",
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Аккаунт деактивирован",
         )
 
     token = create_access_token({"sub": str(user.id)})

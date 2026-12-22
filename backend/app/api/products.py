@@ -6,7 +6,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models import Product
 from app.schemas.product import ProductCreate, ProductResponse
 from app.services.comparison_service import get_product_comparison
 from app.schemas.comparison import ProductComparisonResponse
@@ -17,6 +16,14 @@ from app.schemas.matching import (
 
 from app.services.matching_service import find_similar_products
 
+from app.models import Product, Offer
+from app.schemas.matching import OfferLinkResponse
+from app.services.offer_service import (
+    link_offer_to_product,
+    ProductNotFoundError,
+    OfferNotFoundError,
+)
+from app.services.offer_linking_service import link_offer_to_product
 router = APIRouter(
     prefix="/products",
     tags=["Products"],
@@ -113,3 +120,57 @@ def match_products_endpoint(
         "matches": matches,
         "total": len(matches),
     }
+
+@router.post(
+    "/{product_id}/offers/{offer_id}/link",
+    response_model=OfferLinkResponse,
+)
+def link_offer_endpoint(
+    product_id: UUID,
+    offer_id: UUID,
+    db: Session = Depends(get_db),
+):
+    try:
+        offer, previous_product_id = link_offer_to_product(
+            db=db,
+            offer_id=offer_id,
+            product_id=product_id,
+        )
+
+    except ProductNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Product not found",
+        )
+
+    except OfferNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Offer not found",
+        )
+
+    return {
+        "message": "Offer successfully linked to product",
+        "offer_id": offer.id,
+        "previous_product_id": previous_product_id,
+        "product_id": offer.product_id,
+        "marketplace": offer.marketplace,
+    }
+
+@router.post("/{product_id}/offers/{offer_id}/link")
+def link_offer(
+    product_id: UUID,
+    offer_id: UUID,
+    db: Session = Depends(get_db),
+):
+    try:
+        return link_offer_to_product(
+            db=db,
+            offer_id=offer_id,
+            product_id=product_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
