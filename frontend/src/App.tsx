@@ -1,17 +1,31 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useMemo, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useLocation } from "react-router-dom";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import {
-  apiFetch, type User, ApiError, clearToken, getToken, startSearch, getSearchJob, collectBrowserSearch,
-  getPriceHistory, getPriceSnapshots,
-  type Marketplace, type SearchGroup, type SearchJob, type SearchOffer,
-  type PriceHistory, type PriceSnapshot,
+  apiFetch,
+  type User,
+  ApiError,
+  clearToken,
+  getToken,
+  startSearch,
+  getSearchJob,
+  collectBrowserSearch,
+  getPriceHistory,
+  getPriceSnapshots,
+  type Marketplace,
+  type SearchJob,
+  type SearchOffer,
+  type PriceHistory,
+  type PriceSnapshot,
 } from "./api";
-import { Shelves, Admin, SaveButton, ImportCard } from "./Workspace";
+import { Shelves, Admin, ImportCard } from "./Workspace";
 import "./App.css";
 import "./workspace.css";
+import "./redesign.css";
+import { comparisons, type Comparison } from "./comparisons";
+import { Mark, Icon, Tags } from "./Icons";
 
 const MARKETS = [
   { id: "ozon", name: "Ozon", letter: "O" },
@@ -19,11 +33,17 @@ const MARKETS = [
 ] as const;
 
 const money = new Intl.NumberFormat("ru-RU", {
-  style: "currency", currency: "RUB", maximumFractionDigits: 2,
+  style: "currency",
+  currency: "RUB",
+  maximumFractionDigits: 2,
 });
-const percent = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+
 const dateFormat = new Intl.DateTimeFormat("ru-RU", {
-  day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
 });
 
 function formatPrice(value: string | number | null | undefined) {
@@ -37,10 +57,6 @@ function formatDate(value: string) {
 
 function marketplaceName(market: Marketplace) {
   return market === "ozon" ? "Ozon" : "Wildberries";
-}
-
-function groupKey(group: SearchGroup) {
-  return group.product_id + ":" + group.offers.map((offer) => offer.id).join(",");
 }
 
 function isActive(job: SearchJob) {
@@ -69,64 +85,113 @@ function validOfferLink(offer: SearchOffer) {
   try {
     const url = new URL(offer.url);
     const domain = offer.marketplace === "ozon" ? "ozon.ru" : "wildberries.ru";
-    return url.protocol === "https:" && !url.username && !url.password &&
-      !url.port && (url.hostname === domain || url.hostname.endsWith("." + domain));
+    return (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      (url.hostname === domain || url.hostname.endsWith("." + domain))
+    );
   } catch {
     return false;
   }
 }
 
-function OfferPrice({ offer, demo, highlight = false }: {
-  offer: SearchOffer | null; demo: boolean; highlight?: boolean;
+function OfferCell({
+  offer,
+  best,
+  saved,
+  onSave,
+}: {
+  offer?: SearchOffer;
+  best: boolean;
+  saved: boolean;
+  onSave: (offer: SearchOffer) => Promise<void>;
 }) {
-  if (!offer) return <span className="buyer-muted">—</span>;
-  const className = "buyer-price" + (highlight ? " buyer-price-best" : "");
-  if (demo || offer.source === "demo" || !validOfferLink(offer)) {
-    return <span className={className}>{formatPrice(offer.price)}</span>;
-  }
+  const [pending, setPending] = useState(false);
+  if (!offer) return <div className="pm-offer absent">Нет предложения</div>;
+  const real = offer.source === "browser" || offer.source === "live";
+  const label = saved ? "Убрать из моего списка" : "Добавить в мой список";
   return (
-    <a className={className + " buyer-price-link"} href={offer.url} target="_blank" rel="noopener noreferrer"
-       aria-label={marketplaceName(offer.marketplace) + ", " + formatPrice(offer.price) + ", открыть карточку"}>
-      {formatPrice(offer.price)} <span aria-hidden="true">↗</span>
-    </a>
+    <div className={"pm-offer " + offer.marketplace}>
+      <div className="pm-item">
+        {real && validOfferLink(offer) ? (
+          <a href={offer.url} target="_blank" rel="noopener noreferrer">
+            {offer.title} <Icon name="link" size={14} />
+          </a>
+        ) : (
+          <span>{offer.title}</span>
+        )}
+        <div className="pm-price">
+          <strong>{formatPrice(offer.price)}</strong>
+          {best && (
+            <span className="pm-low">
+              <Icon name="check" size={12} /> Выгоднее
+            </span>
+          )}
+        </div>
+      </div>
+      {real && (
+        <button
+          className="icon-btn save-icon"
+          aria-label={label + " · " + marketplaceName(offer.marketplace) + " · " + offer.title}
+          title={label}
+          aria-pressed={saved}
+          disabled={pending}
+          onClick={async () => {
+            setPending(true);
+            try {
+              await onSave(offer);
+            } finally {
+              setPending(false);
+            }
+          }}
+        >
+          <Icon name="bookmark" solid={saved} size={19} />
+        </button>
+      )}
+    </div>
   );
 }
 
-function winningMarket(group: SearchGroup): Marketplace | "equal" | null {
-  if (!group.ozon || !group.wildberries || group.difference_rub == null) return null;
-  const ozon = Number(group.ozon.price);
-  const wb = Number(group.wildberries.price);
-  return ozon === wb ? "equal" : ozon < wb ? "ozon" : "wildberries";
+function Summary({ row }: { row: Comparison }) {
+  const { ozon: l, wildberries: r } = row;
+  if (!l || !r) return <span className="type-label">Одна цена</span>;
+  if (row.kind !== "confirmed")
+    return (
+      <span className={"type-label " + row.kind}>
+        {row.kind === "variant"
+          ? "Разные варианты"
+          : row.kind === "similar"
+            ? "Похожее название"
+            : "Разные товары"}
+      </span>
+    );
+  const diff = Math.abs(Math.round(Number(l.price) * 100) - Math.round(Number(r.price) * 100)) / 100;
+  return diff === 0 ? (
+    <span className="type-label">Цены равны</span>
+  ) : (
+    <div className="pm-diff">
+      <b>{formatPrice(diff)}</b>
+      <span>
+        {((100 * diff) / Math.max(Number(l.price), Number(r.price))).toLocaleString("ru-RU", {
+          maximumFractionDigits: 1,
+        })}
+        % разницы
+      </span>
+    </div>
+  );
 }
 
-const ATTRIBUTE_LABELS: Record<string, string> = {
-  color: "Цвет", size: "Размер", material: "Материал", storage: "Память", ram: "ОЗУ",
-  version: "Версия", pack: "Комплект",
+const attributeLabels: Record<string, string> = {
+  color: "Цвет",
+  size: "Размер",
+  material: "Материал",
+  storage: "Память",
+  ram: "ОЗУ",
+  version: "Версия",
+  pack: "Комплект",
 };
-
-function variantName(group: SearchGroup) {
-  const offer = group.ozon || group.wildberries || group.offers[0];
-  if (!offer) return "";
-  const parts: string[] = [];
-  if (offer.model) parts.push("Модель " + offer.model);
-  for (const [key, value] of Object.entries(offer.attributes || {})) {
-    if (value == null || value === "") continue;
-    if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") continue;
-    parts.push((ATTRIBUTE_LABELS[key] || key) + " " + String(value));
-  }
-  return parts.join(" · ");
-}
-
-function CheckTime({ group }: { group: SearchGroup }) {
-  const dates = [group.ozon, group.wildberries].filter((offer): offer is SearchOffer => offer != null);
-  if (!dates.length) return <span className="buyer-muted">—</span>;
-  const values = dates.map((offer) => formatDate(offer.observed_at));
-  if (new Set(values).size === 1) return <time dateTime={dates[0].observed_at}>{values[0]}</time>;
-  return <div className="buyer-times">{dates.map((offer, index) => (
-    <span key={offer.marketplace}>{marketplaceName(offer.marketplace)} <time dateTime={offer.observed_at}>{values[index]}</time></span>
-  ))}</div>;
-}
-
 interface HistoryEntry {
   offer: SearchOffer;
   snapshots: PriceSnapshot[];
@@ -144,7 +209,10 @@ function HistoryRows({ records }: { records: { id: string; date: string; price: 
   return (
     <ul className="buyer-history-list">
       {records.map((record) => (
-        <li key={record.id}><time dateTime={record.date}>{formatDate(record.date)}</time><strong>{formatPrice(record.price)}</strong></li>
+        <li key={record.id}>
+          <time dateTime={record.date}>{formatDate(record.date)}</time>
+          <strong>{formatPrice(record.price)}</strong>
+        </li>
       ))}
     </ul>
   );
@@ -154,26 +222,52 @@ function HistoryPanel({ view }: { view: HistoryView }) {
   return (
     <div className="buyer-history-panel" aria-live="polite">
       <h3>История цен</h3>
-      {view.loading ? <p className="buyer-muted">Загрузка истории…</p> : (
+      {view.loading ? (
+        <p className="buyer-muted">Загрузка истории…</p>
+      ) : (
         <div className="buyer-history-grid">
           {view.entries.map(({ offer, snapshots, changes, error }) => (
             <section key={offer.id} className="buyer-history-source">
               <strong>{marketplaceName(offer.marketplace)}</strong>
-              <span className="buyer-muted">Артикул {offer.external_id}</span>
+              <span className="buyer-muted">
+                Артикул {offer.external_id} · {formatDate(offer.observed_at)}
+              </span>
+              {offer.model && <p>Модель {offer.model}</p>}
+              {Object.entries(offer.attributes || {}).map(([key, value]) =>
+                typeof value === "number" || typeof value === "string" ? (
+                  <span key={key} className="buyer-muted">
+                    {attributeLabels[key] || key} · {value}
+                  </span>
+                ) : null,
+              )}
               {error && <p className="buyer-muted">{error}</p>}
               {snapshots.length > 0 && (
                 <>
                   <h4>Снимки проверок</h4>
-                  <HistoryRows records={snapshots.map((item) => ({ id: item.id, date: item.observed_at, price: item.price }))} />
+                  <HistoryRows
+                    records={snapshots.map((item) => ({
+                      id: item.id,
+                      date: item.observed_at,
+                      price: item.price,
+                    }))}
+                  />
                 </>
               )}
               {changes.length > 0 && (
                 <details open={snapshots.length === 0}>
                   <summary>Изменения цены ({changes.length})</summary>
-                  <HistoryRows records={changes.map((item) => ({ id: item.id, date: item.recorded_at, price: item.price }))} />
+                  <HistoryRows
+                    records={changes.map((item) => ({
+                      id: item.id,
+                      date: item.recorded_at,
+                      price: item.price,
+                    }))}
+                  />
                 </details>
               )}
-              {!snapshots.length && !changes.length && !error && <p className="buyer-muted">История пока пуста.</p>}
+              {!snapshots.length && !changes.length && !error && (
+                <p className="buyer-muted">История пока пуста.</p>
+              )}
             </section>
           ))}
         </div>
@@ -185,7 +279,47 @@ function HistoryPanel({ view }: { view: HistoryView }) {
 function Dashboard() {
   const navigate = useNavigate();
   const path = useLocation().pathname;
-  useEffect(() => { window.scrollTo(0, 0); }, [path]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [path]);
+  const [limit, setLimit] = useState(4);
+  const [filters, setFilters] = useState(false);
+  const [saved, setSaved] = useState<Record<string, number>>({});
+  const [saveError, setSaveError] = useState("");
+  useEffect(() => {
+    if (path !== "/") return;
+    const controller = new AbortController();
+    apiFetch<{ id: number; offer_id: string | null }[]>("/saved", { signal: controller.signal })
+      .then((items) =>
+        setSaved(Object.fromEntries(items.filter((i) => i.offer_id).map((i) => [i.offer_id, i.id]))),
+      )
+      .catch(() => {
+        if (!controller.signal.aborted) setSaveError("Не удалось загрузить ваш список.");
+      });
+    return () => controller.abort();
+  }, [path]);
+  async function bookmark(offer: SearchOffer) {
+    setSaveError("");
+    try {
+      const current = saved[offer.id];
+      if (current) {
+        await apiFetch("/saved/" + current, { method: "DELETE" });
+        setSaved((prev) => {
+          const next = { ...prev };
+          delete next[offer.id];
+          return next;
+        });
+      } else {
+        const added = await apiFetch<{ id: number }>("/saved", {
+          method: "POST",
+          body: JSON.stringify({ offer_id: offer.id }),
+        });
+        setSaved((prev) => ({ ...prev, [offer.id]: added.id }));
+      }
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : "Не удалось изменить список.");
+    }
+  }
   const [user, setUser] = useState<User>();
   const [refresh, setRefresh] = useState(false);
   const [revision, bump] = useState(0);
@@ -193,20 +327,25 @@ function Dashboard() {
   useEffect(() => {
     const observe = () => setExtension(document.documentElement.dataset.priceMatchScraper === "ready");
     const watcher = new MutationObserver(observe);
-    watcher.observe(document.documentElement, { attributes:true, attributeFilter:["data-price-match-scraper"] });
+    watcher.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-price-match-scraper"],
+    });
     observe();
-    const exit = () => navigate("/login", {replace:true});
+    const exit = () => navigate("/login", { replace: true });
     window.addEventListener("pricematch:logout", exit);
     const controller = new AbortController();
-    apiFetch<User>("/auth/me", {signal: controller.signal}).then(setUser).catch((e) => {
-      if (!controller.signal.aborted) setError(e.message);
-    });
+    apiFetch<User>("/auth/me", { signal: controller.signal })
+      .then(setUser)
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message);
+      });
     return () => {
       watcher.disconnect();
       window.removeEventListener("pricematch:logout", exit);
       controller.abort();
     };
-  },[navigate]);
+  }, [navigate]);
   const [query, setQuery] = useState("");
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
@@ -218,10 +357,13 @@ function Dashboard() {
   const searchController = useRef<AbortController | null>(null);
   const historyController = useRef<AbortController | null>(null);
 
-  useEffect(() => () => {
-    searchController.current?.abort();
-    historyController.current?.abort();
-  }, []);
+  useEffect(
+    () => () => {
+      searchController.current?.abort();
+      historyController.current?.abort();
+    },
+    [],
+  );
 
   function logout() {
     searchController.current?.abort();
@@ -248,18 +390,24 @@ function Dashboard() {
     searchController.current = controller;
     const current = () => searchController.current === controller && !controller.signal.aborted;
 
+    setLimit(4);
+    setFilters(false);
+    setSaveError("");
     setJob(null);
     setHistory(null);
     setBusy(true);
     setError("");
     try {
-      let next = await startSearch({
-        text_or_url: text,
-        browser_ready: document.documentElement.dataset.priceMatchScraper === "ready",
-        refresh,
-        ...(minPrice ? { min_price: minPrice } : {}),
-        ...(maxPrice ? { max_price: maxPrice } : {}),
-      }, controller.signal);
+      let next = await startSearch(
+        {
+          text_or_url: text,
+          browser_ready: document.documentElement.dataset.priceMatchScraper === "ready",
+          refresh,
+          ...(minPrice ? { min_price: minPrice } : {}),
+          ...(maxPrice ? { max_price: maxPrice } : {}),
+        },
+        controller.signal,
+      );
       if (!current()) return;
       setJob(next);
       if (next.request.mode === "browser" && next.status === "queued") {
@@ -294,8 +442,9 @@ function Dashboard() {
     }
   }
 
-  async function toggleHistory(group: SearchGroup) {
-    const key = groupKey(group);
+  async function toggleHistory(row: Comparison) {
+    const key = row.key;
+    const offers = [row.ozon, row.wildberries].filter((o): o is SearchOffer => !!o);
     historyController.current?.abort();
     if (history?.key === key) {
       setHistory(null);
@@ -304,237 +453,365 @@ function Dashboard() {
     const controller = new AbortController();
     historyController.current = controller;
     setHistory({ key, loading: true, entries: [] });
-    const entries = await Promise.all(group.offers.map(async (offer): Promise<HistoryEntry> => {
-      const [snapshots, changes] = await Promise.allSettled([
-        getPriceSnapshots(offer.id, controller.signal),
-        getPriceHistory(offer.id, controller.signal),
-      ]);
-      return {
-        offer,
-        snapshots: snapshots.status === "fulfilled" ? snapshots.value : [],
-        changes: changes.status === "fulfilled" ? changes.value : [],
-        error: snapshots.status === "rejected" && changes.status === "rejected"
-          ? "История недоступна."
-          : snapshots.status === "rejected" ? "Снимки проверок недоступны." : changes.status === "rejected"
-            ? "История изменений недоступна." : null,
-      };
-    }));
+    const entries = await Promise.all(
+      offers.map(async (offer): Promise<HistoryEntry> => {
+        const [snapshots, changes] = await Promise.allSettled([
+          getPriceSnapshots(offer.id, controller.signal),
+          getPriceHistory(offer.id, controller.signal),
+        ]);
+        return {
+          offer,
+          snapshots: snapshots.status === "fulfilled" ? snapshots.value : [],
+          changes: changes.status === "fulfilled" ? changes.value : [],
+          error:
+            snapshots.status === "rejected" && changes.status === "rejected"
+              ? "История недоступна."
+              : snapshots.status === "rejected"
+                ? "Снимки проверок недоступны."
+                : changes.status === "rejected"
+                  ? "История изменений недоступна."
+                  : null,
+        };
+      }),
+    );
     if (historyController.current === controller && !controller.signal.aborted) {
       setHistory({ key, entries, loading: false });
     }
   }
 
-  const groups = job?.result?.groups || [];
-  const paired = groups.filter((group) => group.ozon && group.wildberries &&
-    (group.status === "exact" || group.status === "fuzzy"));
-  const remaining = groups.filter((group) => !paired.includes(group));
-  const demo = job?.request.mode === "demo";
-  const snapshot = job?.request.mode === "snapshot";
-  const excludedCount = job?.result?.excluded.reduce((count, group) => count + group.offers.length, 0) || 0;
+  const allRows = useMemo(() => comparisons(job?.result?.groups ?? []), [job?.result]);
+  const rows = onlyBoth ? allRows.filter((row) => row.kind !== "single") : allRows;
+  const amount = Math.min(rows.length, limit);
+  const remaining = rows.length - amount;
   const active = busy && (!job || isActive(job));
-
-  function historyButton(group: SearchGroup) {
-    const open = history?.key === groupKey(group);
-    return <button type="button" className="buyer-history-button" aria-expanded={open}
-                   onClick={() => void toggleHistory(group)}>{open ? "Скрыть" : "История"}</button>;
-  }
-
-  function saves(group: SearchGroup, market: Marketplace) {
-    const item = group[market];
-    return item && !demo && !snapshot ? <div className="pm-save"><SaveButton key={item.id} id={item.id}/></div> : null;
-  }
-
+  const mode = job?.request.mode;
+  const onSearch = path !== "/admin" && path !== "/catalog" && path !== "/saved";
+  const hasFilters = onlyBoth || refresh || !!(minPrice || maxPrice);
+  const sources = job?.result?.sources;
+  const nav = [
+    { url: "/", label: "Поиск", icon: "search" },
+    { url: "/catalog", label: "Каталог", icon: "grid" },
+    { url: "/saved", label: "Мой список", icon: "bookmark" },
+    { url: "/admin", label: "Админка", icon: "admin" },
+  ] as const;
+  const errors = Array.from(
+    new Set(
+      MARKETS.map((m) => {
+        const failure = sources?.[m.id]?.error || job?.errors?.[m.id];
+        return failure ? m.name + " — " + failure : "";
+      }).filter(Boolean),
+    ),
+  );
+  const when = job?.finished_at ? formatDate(job.finished_at) : "";
   return (
-    <div className="app-shell buyer-shell">
-      <header className="topbar">
-        <div className="brand"><span className="brand-mark">P</span>PriceMatch</div>
-        <div className="topbar-right">
-          <span className="topbar-caption">{user?.username}</span>
-          <button type="button" className="logout-button" onClick={logout}>Выйти</button>
+    <div className="pm-app">
+      <header className="pm-header">
+        <div className="pm-wrap pm-bar">
+          <a
+            className="pm-wordmark"
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("/");
+            }}
+          >
+            <Mark />
+            PriceMatch
+          </a>
+          <nav aria-label="Основное меню">
+            {nav.map((item) =>
+              item.url === "/admin" && !user?.is_admin ? null : (
+                <button
+                  key={item.url}
+                  aria-current={path === item.url ? "page" : undefined}
+                  onClick={() => navigate(item.url)}
+                >
+                  <Icon name={item.icon} size={17} />
+                  {item.label}
+                </button>
+              ),
+            )}
+          </nav>
+          <div className="pm-account">
+            {user && (
+              <>
+                <span className="pm-avatar">{user.username.slice(0, 1).toUpperCase()}</span>
+                <strong>{user.username}</strong>
+              </>
+            )}
+            <button className="icon-btn" title="Выйти" aria-label="Выйти" onClick={logout}>
+              <Icon name="out" />
+            </button>
+          </div>
         </div>
       </header>
-
-      <main className="buyer-dashboard">
-        <nav className="pm-nav" aria-label="Основное меню">
-          {Object.entries({"/":"Поиск","/catalog":"Каталог","/saved":"Мой список",...(user?.is_admin ? {"/admin":"Админка"} : {})})
-            .map(([url,label])=><button type="button" className={"pm-btn "+(path===url ? "solid" : "")}
-              key={url} onClick={()=>navigate(url)}>{label}</button>)}
-        </nav>
-        <ImportCard onOpen={()=>{bump(v=>v+1); navigate("/saved");}}/>
-        {path === "/admin" ? (user?.is_admin ? <Admin/> : <p>{user?"Доступ только для администратора.":error||"Проверяем права…"}</p>) :
-         path === "/catalog" || path === "/saved" ? <Shelves key={path+revision} catalog={path==="/catalog"}/> : <>
-        <section className="buyer-intro">
-          <div>
-            <h1>Найдите лучшую цену</h1>
-            <p>Сравните одинаковые товары на Ozon и Wildberries.</p>
-          </div>
-          <div className="marketplace-pills">
-            <span className="marketplace-pill ozon-pill">Ozon</span>
-            <span className="marketplace-pill wb-pill">Wildberries</span>
-          </div>
-        </section>
-
-        <section className="buyer-panel buyer-search-panel" aria-label="Поиск товаров">
-          <form onSubmit={handleSearch}>
-            <label htmlFor="buyer-query" className="buyer-label">Название товара или ссылка Ozon / WB</label>
-            <div className="buyer-search-row">
-              <input id="buyer-query" type="text" value={query} onChange={(e) => setQuery(e.target.value)}
-                     placeholder="Например, робот-пылесос" maxLength={1000} required />
-              <button type="submit" className="primary-button buyer-submit" disabled={!query.trim()}>Сравнить</button>
-            </div>
-            <div className="buyer-filters">
-              <div className="buyer-range">
-                <label>Цена от, ₽<input type="number" min="0" max="9999999999.99" step="0.01"
-                                      placeholder="0" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} /></label>
-                <label>До, ₽<input type="number" min="0" max="9999999999.99" step="0.01"
-                                  placeholder="Без ограничения" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} /></label>
-              </div>
-              <label className="buyer-switch-label">
-                <input type="checkbox" checked={onlyBoth} onChange={(e) => setOnlyBoth(e.target.checked)} />
-                <span>Только с двумя ценами</span>
-              </label>
-            </div>
-          </form>
-          <div className="pm-info">
-            <span className={extension?"pm-good":""}>{extension?"Расширение подключено":"Расширение не обнаружено. После установки обновите вкладку."}</span>
-            <label><input type="checkbox" checked={refresh} onChange={e=>setRefresh(e.target.checked)}/> Запросить новые цены без кэша</label>
-          </div>
-          {job && !active && (job.status === "failed" || job.status === "partial") &&
-            <p className="pm-help">Не удалось получить все цены. Можно открыть карточку на площадке и нажать «Собрать карточку» в расширении
-              или <button type="button" className="pm-btn" onClick={()=>navigate("/saved")}>ввести цену вручную</button></p>}
-          {error && <div className="buyer-alert" role="alert">{error}</div>}
-        </section>
-
-        {(busy || job) && (
-          <section className="buyer-panel buyer-progress" aria-live="polite">
-            <div className="buyer-progress-header">
-              <h2>{active ? "Идёт поиск" : job?.status === "partial" ? "Часть данных получена" :
-                job?.status === "failed" ? "Поиск не выполнен" : job && isActive(job) ? "Опрос остановлен" : "Поиск завершён"}</h2>
-              <div className="buyer-mode-labels">
-                {job?.request.mode === "live" && <span className="buyer-demo">Сбор на сервере</span>}
-                {demo && <span className="buyer-demo">Учебные данные</span>}
-                {snapshot && <span className="buyer-demo">Сохранённые HTML-снимки</span>}
-                {job?.request.mode === "browser" && <span className="buyer-demo">Сбор через браузер</span>}
-                {job?.cached && <span className="buyer-muted">Из кэша</span>}
-              </div>
-            </div>
-            <div className="buyer-source-grid">
-              {MARKETS.map((market) => {
-                const source = job?.result?.sources?.[market.id];
-                const failure = source?.error || job?.errors?.[market.id];
-                const label = failure ? "Недоступен" : source ? "Получено " + source.count :
-                  job?.status === "failed" ? "Недоступен" : active
-                    ? (job?.status === "queued" || !job ? "В очереди" : "Сбор данных…")
-                    : "Нет результата";
-                return (
-                  <div className="buyer-source" key={market.id}>
-                    <span className={"buyer-market-icon " + market.id}>{market.letter}</span>
-                    <div className="buyer-source-content">
-                      <strong>{market.name}</strong>
-                      <span className={failure || job?.status === "failed" ? "buyer-error-text" : "buyer-muted"}>{label}</span>
-                      {failure && <small className="buyer-error-text">{failure}</small>}
-                    </div>
-                    {active && <span className="buyer-spinner" aria-hidden="true" />}
-                  </div>
-                );
-              })}
-            </div>
-            {job?.errors?.job && <p className="buyer-error-text" role="alert">{job.errors.job}</p>}
-          </section>
-        )}
-
-        {job?.result && (
+      <main className="pm-wrap pm-body">
+        <ImportCard
+          onOpen={() => {
+            bump((v) => v + 1);
+            navigate("/saved");
+          }}
+        />
+        {path === "/admin" ? (
+          user?.is_admin ? (
+            <Admin />
+          ) : (
+            <p>{user ? "Доступ только для администратора." : error || "Проверяем права…"}</p>
+          )
+        ) : !onSearch ? (
+          <Shelves key={path + revision} catalog={path === "/catalog"} />
+        ) : (
           <>
-            {paired.length > 0 && (
-              <section className="buyer-panel buyer-results">
-                <div className="buyer-section-heading">
-                  <h2>Сравнение цен</h2><span className="buyer-count">{paired.length}</span>
+            <section className={"pm-hero" + (!job && !busy ? " welcome" : "")}>
+              <Tags />
+              <div className="pm-heading">
+                <h1>Сравнение цен</h1>
+                <p>Сопоставьте предложения Ozon и Wildberries и выберите, где купить.</p>
+              </div>
+              <form onSubmit={handleSearch}>
+                <div className="pm-query">
+                  <label className="pm-field">
+                    <Icon name="search" size={22} />
+                    <input
+                      id="buyer-query"
+                      type="search"
+                      aria-label="Название товара или ссылка"
+                      placeholder="Название товара или ссылка на карточку"
+                      maxLength={1000}
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className={"pm-filter" + (hasFilters ? " has" : "")}
+                    aria-expanded={filters}
+                    onClick={() => setFilters(!filters)}
+                  >
+                    <Icon name="filters" />
+                    Фильтры
+                  </button>
+                  <button type="submit" className="pm-submit" disabled={!query.trim() || busy}>
+                    {busy ? "Ищем…" : "Сравнить"}
+                  </button>
                 </div>
-                <div className="buyer-table-wrap">
-                  <table className="buyer-table">
-                    <thead>
-                      <tr><th>Товар и вариант</th><th>Ozon</th><th>Wildberries</th>
-                          <th>Экономия</th><th>Выгоднее</th><th>{snapshot ? "Дата снимка" : "Проверено"}</th><th>История</th></tr>
-                    </thead>
-                    <tbody>
-                      {paired.map((group) => {
-                        const key = groupKey(group), winner = winningMarket(group), open = history?.key === key;
-                        return (
-                          <Fragment key={key}>
-                            <tr className="buyer-result-row">
-                              <td className="buyer-product-cell">
-                                <strong>{group.title}</strong>
-                                {variantName(group) && <span className="buyer-variant">{variantName(group)}</span>}
-                                <span className="buyer-match">{group.match_method === "gtin" ? "Совпадение GTIN" : group.match_method === "title" ? group.reason : "Совпадение " + percent.format(group.score) + "%"}</span>
-                              </td>
-                              <td><span className="buyer-mobile-label">Ozon</span><OfferPrice offer={group.ozon} demo={demo} highlight={winner === "ozon"} />{saves(group,"ozon")}</td>
-                              <td><span className="buyer-mobile-label">Wildberries</span><OfferPrice offer={group.wildberries} demo={demo} highlight={winner === "wildberries"} />{saves(group,"wildberries")}</td>
-                              <td><span className="buyer-mobile-label">Экономия</span>
-                                <strong className="buyer-saving">{formatPrice(group.difference_rub)}</strong>
-                                <span className="buyer-variant">{group.savings_percent == null ? "—" : percent.format(Number(group.savings_percent)) + "%"}</span>
-                              </td>
-                              <td><span className="buyer-mobile-label">Выгоднее</span>
-                                <span className={"buyer-winner " + (winner === "ozon" || winner === "wildberries" ? winner : "")}>
-                                  {winner === "equal" ? "Равные цены" : winner ? marketplaceName(winner) : "—"}
-                                </span>
-                              </td>
-                              <td className="buyer-date"><span className="buyer-mobile-label">{snapshot ? "Дата снимка" : "Проверено"}</span><CheckTime group={group} /></td>
-                              <td className="buyer-history-cell">{historyButton(group)}</td>
-                            </tr>
-                            {open && history && <tr className="buyer-history-row"><td colSpan={7}><HistoryPanel view={history} /></td></tr>}
-                          </Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            )}
-
-            {!onlyBoth && remaining.length > 0 && (
-              <section className="buyer-panel buyer-remaining">
-                <div className="buyer-section-heading"><h2>Одиночные и спорные позиции</h2><span className="buyer-count">{remaining.length}</span></div>
-                <div className="buyer-remaining-list">
-                  {remaining.map((group) => (
-                    <article key={groupKey(group)} className="buyer-single">
-                      <div className="buyer-single-row">
-                        <div className="buyer-product-cell">
-                          <strong>{group.title}</strong>
-                          {variantName(group) && <span className="buyer-variant">{variantName(group)}</span>}
-                          <span className="buyer-muted">{group.status === "uncertain" ? "Спорное совпадение" : "Одна площадка"}</span>
-                          <small>{group.reason}</small>
-                        </div>
-                        <div className="buyer-single-prices">
-                          <div><span className="buyer-mobile-label buyer-always-label">Ozon</span><OfferPrice offer={group.ozon} demo={demo} />{saves(group,"ozon")}</div>
-                          <div><span className="buyer-mobile-label buyer-always-label">Wildberries</span><OfferPrice offer={group.wildberries} demo={demo} />{saves(group,"wildberries")}</div>
-                        </div>
-                        <div className="buyer-single-meta"><CheckTime group={group} />{historyButton(group)}</div>
-                      </div>
-                      {history?.key === groupKey(group) && <HistoryPanel view={history} />}
-                    </article>
+                {filters && (
+                  <div className="pm-options">
+                    <label>
+                      От, ₽
+                      <input
+                        type="number"
+                        min="0"
+                        max="9999999999.99"
+                        step=".01"
+                        placeholder="0"
+                        value={minPrice}
+                        onChange={(e) => setMinPrice(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      До, ₽
+                      <input
+                        type="number"
+                        min="0"
+                        max="9999999999.99"
+                        step=".01"
+                        placeholder="Любая"
+                        value={maxPrice}
+                        onChange={(e) => setMaxPrice(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={onlyBoth}
+                        onChange={(e) => {
+                          setOnlyBoth(e.target.checked);
+                          setLimit(4);
+                        }}
+                      />
+                      Только с двумя ценами
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={refresh}
+                        onChange={(e) => setRefresh(e.target.checked)}
+                      />
+                      Без кэша
+                    </label>
+                    {hasFilters && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOnlyBoth(false);
+                          setMinPrice("");
+                          setMaxPrice("");
+                          setRefresh(false);
+                          setLimit(4);
+                        }}
+                      >
+                        Сбросить
+                      </button>
+                    )}
+                  </div>
+                )}
+              </form>
+              {!busy && !job && (
+                <div className="pm-examples">
+                  Например
+                  {["iPhone 17 Pro", "Logitech G502", "Яндекс Станция"].map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => {
+                        setQuery(t);
+                        document.getElementById("buyer-query")?.focus();
+                      }}
+                    >
+                      {t}
+                    </button>
                   ))}
                 </div>
-              </section>
+              )}
+            </section>
+            {(error || saveError || job?.errors?.job || errors.length > 0) && (
+              <div role="alert" className="pm-warning">
+                {[error, saveError, job?.errors?.job, ...errors].filter(Boolean).map((text, i) => (
+                  <div key={i}>{text}</div>
+                ))}
+                {errors.length > 0 && (
+                  <span>
+                    Можно открыть карточку и нажать «Собрать карточку» в расширении или{" "}
+                    <button onClick={() => navigate("/saved")}>ввести цену вручную</button>.
+                  </span>
+                )}
+              </div>
             )}
-
-            {paired.length === 0 && (onlyBoth || remaining.length === 0) && (
-              <section className="buyer-panel buyer-empty">
-                <h2>{onlyBoth ? "Нет товаров с двумя ценами" : "Совпадений не найдено"}</h2>
-                <p>{onlyBoth ? "Отключите фильтр, чтобы увидеть одиночные позиции."
-                  : job.result.message || "Попробуйте уточнить название или диапазон цен."}</p>
-              </section>
+            {active && (
+              <div role="status" className="pm-wait">
+                <div className="buyer-spinner" />
+                Ищем предложения на Ozon и Wildberries…
+              </div>
             )}
-            {excludedCount > 0 && <p className="buyer-excluded">Исключено по запросу и диапазону цен: {excludedCount}</p>}
+            {!active && job?.result && (
+              <>
+                <div className="pm-heading-row">
+                  <h2>
+                    Результаты <span>{rows.length}</span>
+                  </h2>
+                  <div className="pm-meta">
+                    {mode === "demo"
+                      ? "Учебные данные"
+                      : mode === "snapshot"
+                        ? "HTML-снимки"
+                        : job.cached
+                          ? "Из кэша"
+                          : mode === "browser"
+                            ? "Через расширение"
+                            : "Через сервер"}
+                    {when && " · " + when}
+                  </div>
+                </div>
+                {rows.length > 0 ? (
+                  <>
+                    <div className="pm-grid">
+                      <div className="pm-table-head">
+                        {MARKETS.map((m) => (
+                          <div key={m.id}>
+                            <span className={"pm-emblem " + m.id}>{m.letter}</span>
+                            {m.name}
+                            <small>{sources?.[m.id]?.count ?? 0}</small>
+                          </div>
+                        ))}
+                        <div>Разница в цене</div>
+                      </div>
+                      {rows.slice(0, amount).map((row) => {
+                        const open = history?.key === row.key;
+                        const l = Number(row.ozon?.price),
+                          r = Number(row.wildberries?.price);
+                        const confirmed = row.kind === "confirmed";
+                        const title = open ? "Скрыть подробности" : "История цен и подробности";
+                        return (
+                          <article className="pm-comparison" key={row.key}>
+                            <div className="pm-pair">
+                              {MARKETS.map((m) => {
+                                const offer = row[m.id];
+                                return (
+                                  <OfferCell
+                                    key={m.id}
+                                    offer={offer}
+                                    saved={!!(offer && saved[offer.id])}
+                                    onSave={bookmark}
+                                    best={confirmed && (m.id === "ozon" ? l < r : r < l)}
+                                  />
+                                );
+                              })}
+                              <div className="pm-verdict">
+                                <Summary row={row} />
+                                <button
+                                  className="icon-btn history-btn"
+                                  onClick={() => void toggleHistory(row)}
+                                  title={title}
+                                  aria-expanded={open}
+                                  aria-label={title}
+                                >
+                                  <Icon name={open ? "up" : "down"} size={18} />
+                                </button>
+                              </div>
+                            </div>
+                            {open && history && (
+                              <div className="pm-expanded">
+                                <div>{row.reason}</div>
+                                <HistoryPanel view={history} />
+                              </div>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                    <div className="pm-bottom" aria-live="polite">
+                      <span>
+                        Показано {amount} из {rows.length}
+                      </span>
+                      {remaining > 0 && (
+                        <button className="pm-more" onClick={() => setLimit((n) => n + 4)}>
+                          Показать ещё {Math.min(4, remaining)} <Icon name="down" />
+                        </button>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="pm-wait">
+                    {onlyBoth && allRows.length
+                      ? "Нет позиций с двумя ценами. Отключите фильтр, чтобы увидеть остальные товары."
+                      : job.result.message || "Предложений нет. Уточните запрос или измените диапазон цен."}
+                  </div>
+                )}
+              </>
+            )}
+            {!job && !busy && (
+              <aside className="pm-start">
+                <div>
+                  <Icon name="bookmark" />
+                  <strong>Сохраните варианты</strong>
+                  <p>Нажмите на закладку рядом с ценой, чтобы добавить предложение в «Мой список».</p>
+                </div>
+                <div>
+                  <Icon name="clock" />
+                  <strong>Посмотрите историю</strong>
+                  <p>Раскройте строку сравнения, чтобы увидеть изменения цены на обеих площадках.</p>
+                </div>
+              </aside>
+            )}
+            <footer className="pm-foot">
+              <span className={extension ? "ready" : ""}>
+                {extension ? "Расширение подключено" : "Расширение не обнаружено"}
+              </span>
+              <span>Цены могут зависеть от региона и способа оплаты.</span>
+            </footer>
           </>
         )}
-
-        {!job && !busy && !error && (
-          <section className="buyer-panel buyer-empty">
-            <h2>Сравнение предложений</h2>
-            <p>Результаты появятся после поиска.</p>
-          </section>
-        )}
-        </>}
       </main>
     </div>
   );
@@ -551,7 +828,14 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-        <Route path="*" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+        <Route
+          path="*"
+          element={
+            <ProtectedRoute>
+              <Dashboard />
+            </ProtectedRoute>
+          }
+        />
       </Routes>
     </BrowserRouter>
   );
