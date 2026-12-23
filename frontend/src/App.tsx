@@ -25,7 +25,11 @@ import "./App.css";
 import "./workspace.css";
 import "./redesign.css";
 import { comparisons, type Comparison } from "./comparisons";
-import { Mark, Icon, Tags } from "./Icons";
+import { Mark, Icon } from "./Icons";
+import Account, { ThemeButton } from "./Account";
+import Aurora from "./Aurora";
+import { summary, difference } from "./analytics";
+import PriceTrend from "./PriceTrend";
 
 const MARKETS = [
   { id: "ozon", name: "Ozon", letter: "O" },
@@ -35,6 +39,7 @@ const MARKETS = [
 const money = new Intl.NumberFormat("ru-RU", {
   style: "currency",
   currency: "RUB",
+  minimumFractionDigits: 0,
   maximumFractionDigits: 2,
 });
 
@@ -117,7 +122,9 @@ function OfferCell({
       <div className="pm-item">
         {real && validOfferLink(offer) ? (
           <a href={offer.url} target="_blank" rel="noopener noreferrer">
-            {offer.title} <Icon name="link" size={14} />
+            {offer.title}
+            {"\u00a0"}
+            <Icon name="link" size={14} />
           </a>
         ) : (
           <span>{offer.title}</span>
@@ -167,18 +174,14 @@ function Summary({ row }: { row: Comparison }) {
             : "Разные товары"}
       </span>
     );
-  const diff = Math.abs(Math.round(Number(l.price) * 100) - Math.round(Number(r.price) * 100)) / 100;
-  return diff === 0 ? (
+  const diff = difference(row);
+  if (!diff) return <span className="type-label">Нет сравнения</span>;
+  return diff.amount === 0 ? (
     <span className="type-label">Цены равны</span>
   ) : (
     <div className="pm-diff">
-      <b>{formatPrice(diff)}</b>
-      <span>
-        {((100 * diff) / Math.max(Number(l.price), Number(r.price))).toLocaleString("ru-RU", {
-          maximumFractionDigits: 1,
-        })}
-        % разницы
-      </span>
+      <b>{formatPrice(diff.amount)}</b>
+      <span>{diff.percent.toLocaleString("ru-RU", { maximumFractionDigits: 1 })}% разницы</span>
     </div>
   );
 }
@@ -232,6 +235,14 @@ function HistoryPanel({ view }: { view: HistoryView }) {
               <span className="buyer-muted">
                 Артикул {offer.external_id} · {formatDate(offer.observed_at)}
               </span>
+              <PriceTrend
+                money={formatPrice}
+                records={
+                  snapshots.length
+                    ? snapshots.map((i) => ({ id: i.id, price: i.price, date: i.observed_at }))
+                    : changes.map((i) => ({ id: i.id, price: i.price, date: i.recorded_at }))
+                }
+              />
               {offer.model && <p>Модель {offer.model}</p>}
               {Object.entries(offer.attributes || {}).map(([key, value]) =>
                 typeof value === "number" || typeof value === "string" ? (
@@ -243,14 +254,16 @@ function HistoryPanel({ view }: { view: HistoryView }) {
               {error && <p className="buyer-muted">{error}</p>}
               {snapshots.length > 0 && (
                 <>
-                  <h4>Снимки проверок</h4>
-                  <HistoryRows
-                    records={snapshots.map((item) => ({
-                      id: item.id,
-                      date: item.observed_at,
-                      price: item.price,
-                    }))}
-                  />
+                  <details>
+                    <summary>Снимки проверок ({snapshots.length})</summary>
+                    <HistoryRows
+                      records={snapshots.map((item) => ({
+                        id: item.id,
+                        date: item.observed_at,
+                        price: item.price,
+                      }))}
+                    />
+                  </details>
                 </>
               )}
               {changes.length > 0 && (
@@ -282,6 +295,7 @@ function Dashboard() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [path]);
+  const [sorting, setSorting] = useState("default");
   const [limit, setLimit] = useState(4);
   const [filters, setFilters] = useState(false);
   const [saved, setSaved] = useState<Record<string, number>>({});
@@ -325,6 +339,11 @@ function Dashboard() {
   const [revision, bump] = useState(0);
   const [extension, setExtension] = useState(false);
   useEffect(() => {
+    const syncSession = (e: StorageEvent) => {
+      if (e.key === null || e.key === "access_token" || e.key?.startsWith("access_token:"))
+        window.location.reload();
+    };
+    window.addEventListener("storage", syncSession);
     const observe = () => setExtension(document.documentElement.dataset.priceMatchScraper === "ready");
     const watcher = new MutationObserver(observe);
     watcher.observe(document.documentElement, {
@@ -342,6 +361,7 @@ function Dashboard() {
       });
     return () => {
       watcher.disconnect();
+      window.removeEventListener("storage", syncSession);
       window.removeEventListener("pricematch:logout", exit);
       controller.abort();
     };
@@ -480,19 +500,22 @@ function Dashboard() {
   }
 
   const allRows = useMemo(() => comparisons(job?.result?.groups ?? []), [job?.result]);
-  const rows = onlyBoth ? allRows.filter((row) => row.kind !== "single") : allRows;
+  const filtered = onlyBoth ? allRows.filter((row) => row.kind !== "single") : allRows;
+  const stats = summary(filtered);
+  const rows =
+    sorting === "saving"
+      ? [...filtered].sort((a, b) => (difference(b)?.amount ?? -1) - (difference(a)?.amount ?? -1))
+      : filtered;
   const amount = Math.min(rows.length, limit);
   const remaining = rows.length - amount;
   const active = busy && (!job || isActive(job));
   const mode = job?.request.mode;
-  const onSearch = path !== "/admin" && path !== "/catalog" && path !== "/saved";
+  const onSearch = path !== "/account" && path !== "/admin" && path !== "/catalog" && path !== "/saved";
   const hasFilters = onlyBoth || refresh || !!(minPrice || maxPrice);
   const sources = job?.result?.sources;
   const nav = [
     { url: "/", label: "Поиск", icon: "search" },
     { url: "/catalog", label: "Каталог", icon: "grid" },
-    { url: "/saved", label: "Мой список", icon: "bookmark" },
-    { url: "/admin", label: "Админка", icon: "admin" },
   ] as const;
   const errors = Array.from(
     new Set(
@@ -503,15 +526,34 @@ function Dashboard() {
     ),
   );
   const when = job?.finished_at ? formatDate(job.finished_at) : "";
+  const welcome = onSearch && !job && !busy;
   return (
-    <div className="pm-app">
+    <div className={"pm-app" + (welcome ? " landing" : "")}>
+      {welcome && <Aurora />}
       <header className="pm-header">
         <div className="pm-wrap pm-bar">
           <a
             className="pm-wordmark"
             href="/"
+            aria-label="PriceMatch — на главную"
             onClick={(e) => {
               e.preventDefault();
+              if (onSearch) {
+                searchController.current?.abort();
+                historyController.current?.abort();
+                setHistory(null);
+                setJob(null);
+                setBusy(false);
+                setError("");
+                setQuery("");
+                setRefresh(false);
+                setMinPrice("");
+                setMaxPrice("");
+                setOnlyBoth(false);
+                setSorting("default");
+                setFilters(false);
+                window.scrollTo(0, 0);
+              }
               navigate("/");
             }}
           >
@@ -519,28 +561,32 @@ function Dashboard() {
             PriceMatch
           </a>
           <nav aria-label="Основное меню">
-            {nav.map((item) =>
-              item.url === "/admin" && !user?.is_admin ? null : (
-                <button
-                  key={item.url}
-                  aria-current={path === item.url ? "page" : undefined}
-                  onClick={() => navigate(item.url)}
-                >
-                  <Icon name={item.icon} size={17} />
-                  {item.label}
-                </button>
-              ),
-            )}
+            {nav.map((item) => (
+              <button
+                aria-label={item.label}
+                key={item.url}
+                aria-current={path === item.url ? "page" : undefined}
+                onClick={() => navigate(item.url)}
+              >
+                <Icon name={item.icon} size={17} />
+                <span>{item.label}</span>
+              </button>
+            ))}
           </nav>
           <div className="pm-account">
-            {user && (
-              <>
-                <span className="pm-avatar">{user.username.slice(0, 1).toUpperCase()}</span>
-                <strong>{user.username}</strong>
-              </>
-            )}
-            <button className="icon-btn" title="Выйти" aria-label="Выйти" onClick={logout}>
-              <Icon name="out" />
+            <ThemeButton />
+            <button
+              className="pm-avatar"
+              aria-label="Профиль"
+              title={user?.username || "Профиль"}
+              aria-current={path === "/account" ? "page" : undefined}
+              onClick={() => navigate("/account")}
+            >
+              {user?.username.trim() ? (
+                Array.from(user.username.trim())[0].toUpperCase()
+              ) : (
+                <Icon name="person" />
+              )}
             </button>
           </div>
         </div>
@@ -552,7 +598,18 @@ function Dashboard() {
             navigate("/saved");
           }}
         />
-        {path === "/admin" ? (
+        {(path === "/saved" || path === "/admin") && (
+          <button className="back" onClick={() => navigate("/account")}>
+            <Icon name="back" />К профилю
+          </button>
+        )}
+        {path === "/account" ? (
+          user ? (
+            <Account user={user} logout={logout} />
+          ) : (
+            <p>{error || "Загружаем профиль…"}</p>
+          )
+        ) : path === "/admin" ? (
           user?.is_admin ? (
             <Admin />
           ) : (
@@ -563,11 +620,14 @@ function Dashboard() {
         ) : (
           <>
             <section className={"pm-hero" + (!job && !busy ? " welcome" : "")}>
-              <Tags />
-              <div className="pm-heading">
-                <h1>Сравнение цен</h1>
-                <p>Сопоставьте предложения Ozon и Wildberries и выберите, где купить.</p>
-              </div>
+              {welcome && (
+                <div className="pm-heading">
+                  <h1>
+                    Один поиск. <span>Две цены.</span>
+                  </h1>
+                  <p>Сравните предложения Ozon и Wildberries и выберите, где выгоднее.</p>
+                </div>
+              )}
               <form onSubmit={handleSearch}>
                 <div className="pm-query">
                   <label className="pm-field">
@@ -576,7 +636,7 @@ function Dashboard() {
                       id="buyer-query"
                       type="search"
                       aria-label="Название товара или ссылка"
-                      placeholder="Название товара или ссылка на карточку"
+                      placeholder="Название товара или ссылка"
                       maxLength={1000}
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
@@ -585,15 +645,17 @@ function Dashboard() {
                   </label>
                   <button
                     type="button"
+                    aria-label="Фильтры"
+                    title="Фильтры"
                     className={"pm-filter" + (hasFilters ? " has" : "")}
                     aria-expanded={filters}
                     onClick={() => setFilters(!filters)}
                   >
                     <Icon name="filters" />
-                    Фильтры
+                    <span>Фильтры</span>
                   </button>
                   <button type="submit" className="pm-submit" disabled={!query.trim() || busy}>
-                    {busy ? "Ищем…" : "Сравнить"}
+                    {busy ? "Ищем…" : "Сравнить"} <Icon name="arrow" size={18} />
                   </button>
                 </div>
                 {filters && (
@@ -639,7 +701,7 @@ function Dashboard() {
                         checked={refresh}
                         onChange={(e) => setRefresh(e.target.checked)}
                       />
-                      Без кэша
+                      Обновить цены
                     </label>
                     {hasFilters && (
                       <button
@@ -660,7 +722,6 @@ function Dashboard() {
               </form>
               {!busy && !job && (
                 <div className="pm-examples">
-                  Например
                   {["iPhone 17 Pro", "Logitech G502", "Яндекс Станция"].map((t) => (
                     <button
                       key={t}
@@ -715,6 +776,44 @@ function Dashboard() {
                 </div>
                 {rows.length > 0 ? (
                   <>
+                    <div className="analysis-bar">
+                      {stats.total > 0 ? (
+                        <div className="insights">
+                          <Icon name="trend" size={19} />
+                          <strong>Совпадений · {stats.total}</strong>
+                          <span>
+                            Дешевле на Ozon · <b>{stats.ozon}</b>
+                          </span>
+                          <span>
+                            Дешевле на WB · <b>{stats.wildberries}</b>
+                          </span>
+                          {!!stats.equal && <span>Равные цены · {stats.equal}</span>}
+                          {stats.max > 0 && (
+                            <span>
+                              Выгода до <b>{formatPrice(stats.max)}</b>
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span>
+                          Нет надёжных пар для расчёта выгоды. Сверьте характеристики перед покупкой.
+                        </span>
+                      )}
+                      {stats.total > 0 && (
+                        <select
+                          value={sorting}
+                          aria-label="Сортировка"
+                          onChange={(e) => {
+                            setSorting(e.target.value);
+                            setLimit(4);
+                            setHistory(null);
+                          }}
+                        >
+                          <option value="default">По соответствию</option>
+                          <option value="saving">По экономии</option>
+                        </select>
+                      )}
+                    </div>
                     <div className="pm-grid">
                       <div className="pm-table-head">
                         {MARKETS.map((m) => (
@@ -728,9 +827,7 @@ function Dashboard() {
                       </div>
                       {rows.slice(0, amount).map((row) => {
                         const open = history?.key === row.key;
-                        const l = Number(row.ozon?.price),
-                          r = Number(row.wildberries?.price);
-                        const confirmed = row.kind === "confirmed";
+                        const winner = difference(row)?.winner;
                         const title = open ? "Скрыть подробности" : "История цен и подробности";
                         return (
                           <article className="pm-comparison" key={row.key}>
@@ -743,7 +840,7 @@ function Dashboard() {
                                     offer={offer}
                                     saved={!!(offer && saved[offer.id])}
                                     onSave={bookmark}
-                                    best={confirmed && (m.id === "ozon" ? l < r : r < l)}
+                                    best={winner === m.id}
                                   />
                                 );
                               })}
@@ -790,20 +887,6 @@ function Dashboard() {
                 )}
               </>
             )}
-            {!job && !busy && (
-              <aside className="pm-start">
-                <div>
-                  <Icon name="bookmark" />
-                  <strong>Сохраните варианты</strong>
-                  <p>Нажмите на закладку рядом с ценой, чтобы добавить предложение в «Мой список».</p>
-                </div>
-                <div>
-                  <Icon name="clock" />
-                  <strong>Посмотрите историю</strong>
-                  <p>Раскройте строку сравнения, чтобы увидеть изменения цены на обеих площадках.</p>
-                </div>
-              </aside>
-            )}
             <footer className="pm-foot">
               <span className={extension ? "ready" : ""}>
                 {extension ? "Расширение подключено" : "Расширение не обнаружено"}
@@ -822,12 +905,42 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function AuthPage({ children }: { children: ReactNode }) {
+  return (
+    <div className="auth-shell">
+      <Aurora />
+      <div className="pm-wrap pm-bar">
+        <span className="pm-wordmark">
+          <Mark />
+          PriceMatch
+        </span>
+        <ThemeButton />
+      </div>
+      {children}
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
+        <Route
+          path="/login"
+          element={
+            <AuthPage>
+              <Login />
+            </AuthPage>
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <AuthPage>
+              <Register />
+            </AuthPage>
+          }
+        />
         <Route
           path="*"
           element={
