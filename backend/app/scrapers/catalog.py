@@ -158,17 +158,17 @@ def _parse_visible_cards(scraper: "BaseScraper", soup: BeautifulSoup, page_url: 
     from app.scrapers.base import ParsedProduct
 
     if scraper.marketplace == "Ozon":
-        card_selector = ".tile-root"
-        link_selector = "a.tile-clickable-element[href]"
-        title_selector = "a.tile-clickable-element .tsBody500Medium"
-        price_selector = ".tsHeadline500Medium"
+        card_selector = ".tile-root, [data-widget=searchResultsV2] [data-index]"
+        link_selector = 'a[href*="/product/"]'
+        title_selector = ".tsBody500Medium, .tsBody400Medium, [data-testid=productName]"
+        price_selector = ".tsHeadline500Medium, .tsHeadline600Large, [data-testid=price]"
         brand_selector = None
     else:
-        card_selector = '[class^="catalogCard--"], [class*=" catalogCard--"]'
-        link_selector = 'a[data-testid="product-card-link"][href]'
-        title_selector = '[data-testid="productName"]'
-        price_selector = 'ins[data-testid="product-card-current-price"]'
-        brand_selector = '[data-testid="productBrand"]'
+        card_selector = '[class^="catalogCard--"], [class*=" catalogCard--"], .product-card, [data-nm-id]'
+        link_selector = 'a[href*="/catalog/"][href*="/detail.aspx"]'
+        title_selector = '[data-testid="productName"], .product-card__name'
+        price_selector = 'ins[data-testid="product-card-current-price"], ins.price__lower-price, .product-card__price ins'
+        brand_selector = '[data-testid="productBrand"], .product-card__brand'
 
     for card in soup.select(card_selector):
         links = [urljoin(page_url, link["href"]) for link in card.select(link_selector)]
@@ -180,6 +180,8 @@ def _parse_visible_cards(scraper: "BaseScraper", soup: BeautifulSoup, page_url: 
         titles = {node.get_text(" ", strip=True) for node in card.select(title_selector)} - {""}
         prices = set()
         for node in card.select(price_selector):
+            if node.find_parent(["del", "s", "strike"]) or node.name in ("del", "s", "strike"):
+                continue
             value = node.get_text(" ", strip=True)
             if re.search(r"(?:₽|руб\.?|RUB)$", value, re.I):
                 prices.add(scraper._to_decimal(value))

@@ -1,3 +1,4 @@
+from shutil import which
 from threading import BoundedSemaphore
 from time import monotonic
 
@@ -33,7 +34,9 @@ def _render(
             try:
                 browser = playwright.chromium.launch(timeout=10000)
             except Error:
-                browser = playwright.chromium.launch(channel="chrome", timeout=10000)
+                binary = which("chromium") or which("chromium-browser")
+                browser = (playwright.chromium.launch(executable_path=binary, timeout=10000)
+                           if binary else playwright.chromium.launch(channel="chrome", timeout=10000))
             try:
                 return _read_page(browser, scraper, url, html, original_url, search=search)
             finally:
@@ -88,7 +91,7 @@ def _read_page(
         # Снимаем адрес и разметку одним вызовом, пока страница не сменила товар.
         current_url, markup = page.evaluate("""() => [
             location.href,
-            Array.from(document.querySelectorAll('title, meta, script[type="application/ld+json"]'),
+            Array.from(document.querySelectorAll('title, meta, script[type="application/ld+json"], .tile-root, [class*="catalogCard--"], .product-card'),
                 node => node.outerHTML).join('\\n')
         ]""")
         if (

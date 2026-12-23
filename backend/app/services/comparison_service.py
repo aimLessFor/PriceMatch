@@ -20,7 +20,7 @@ def get_product_comparison(
 
     product = db.get(Product, product_id)
 
-    if product is None:
+    if product is None or product.archived:
         return None
 
     offers = db.scalars(

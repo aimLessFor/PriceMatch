@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.auth import get_current_user, require_admin
 from app.core.database import get_db
 from app.schemas.product import ProductCreate, ProductResponse
 from app.services.comparison_service import get_product_comparison
@@ -24,6 +25,7 @@ from app.services.offer_service import (
     OfferNotFoundError,
 )
 router = APIRouter(
+    dependencies=[Depends(get_current_user)],
     prefix="/products",
     tags=["Products"],
 )
@@ -55,7 +57,7 @@ def get_products(
     db: Session = Depends(get_db),
 ):
     products = db.scalars(
-        select(Product).where(Product.is_demo.is_(False)).order_by(Product.name)
+        select(Product).where(Product.is_demo.is_(False), Product.archived.is_(False)).order_by(Product.name)
     ).all()
 
     return products
@@ -71,7 +73,7 @@ def get_product(
 ):
     product = db.get(Product, product_id)
 
-    if product is None:
+    if product is None or product.archived:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Product not found",
@@ -122,7 +124,7 @@ def match_products_endpoint(
 
 @router.post(
     "/{product_id}/offers/{offer_id}/link",
-    response_model=OfferLinkResponse,
+    response_model=OfferLinkResponse, dependencies=[Depends(require_admin)],
 )
 def link_offer_endpoint(
     product_id: UUID,

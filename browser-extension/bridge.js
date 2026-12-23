@@ -8,6 +8,7 @@ window.addEventListener("pricematch:fetch", async (event) => {
   } catch {
     result = { error: "Обновите вкладку PriceMatch после перезапуска расширения." };
   }
+  if (!result) result = { error: "Нет ответа от расширения. Обновите вкладку PriceMatch." };
   window.dispatchEvent(new CustomEvent("pricematch:result", { detail: { id, ...result } }));
 });
 window.addEventListener("pricematch:cancel", (event) => {

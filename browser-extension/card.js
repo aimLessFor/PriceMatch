@@ -23,7 +23,7 @@
     result.url = productUrl(value.url || fallbackUrl);
     if (typeof value.brand === "string") result.brand = value.brand;
     else if (typeof value.brand?.name === "string") result.brand = { name: value.brand.name };
-    const offer = (item) => pick(item, ["price", "priceCurrency", "availability"]);
+    const offer = (item) => pick(item, ["price", "lowPrice", "highPrice", "priceCurrency", "availability"]);
     result.offers = Array.isArray(value.offers) ? value.offers.map(offer) : offer(value.offers);
     return result;
   }
@@ -41,7 +41,13 @@
   for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
     try { walk(JSON.parse(script.textContent)); } catch { /* Invalid structured data. */ }
   }
-  const priced = (item) => Array.isArray(item.offers) ? item.offers.some((offer) => offer.price != null) : item.offers.price != null;
+  const priced = (item) => {
+    const offers = Array.isArray(item.offers) ? item.offers : [item.offers];
+    if (!item.name || offers.length !== 1) return false;
+    const offer = offers[0];
+    const price = offer.price ?? (offer.lowPrice === offer.highPrice ? offer.lowPrice : null);
+    return price != null && String(price).trim() !== "" && !/outofstock|soldout|discontinued/i.test(offer.availability || "");
+  };
   const node = document.createElement("script");
   node.type = "application/ld+json";
   node.textContent = JSON.stringify(kind === "search" ? { "@type": "ItemList", itemListElement: lists.slice(0, 100) } : products).replace(/</g, "\\u003c");
@@ -50,53 +56,80 @@
   if (kind === "search") {
     const market = location.hostname.replace(/^www\./, "");
     const ozon = market === "ozon.ru";
-    const rootSelector = ozon ? ".tile-root" : '[class^="catalogCard--"], [class*=" catalogCard--"]';
-    const linkSelector = ozon ? "a.tile-clickable-element[href]" : 'a[data-testid="product-card-link"][href]';
-    const titleSelector = ozon ? ".tsBody500Medium" : '[data-testid="productName"]';
-    const priceSelector = ozon ? ".tsHeadline500Medium" : 'ins[data-testid="product-card-current-price"]';
-    const sampleDocument = document.implementation.createHTMLDocument("");
-    const visible = (element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
-    function clean(element) {
-      const copy = sampleDocument.createElement(element.tagName.toLowerCase());
-      for (const attr of ["class", "data-testid"]) if (element.hasAttribute(attr)) copy.setAttribute(attr, element.getAttribute(attr));
-      return copy;
+    const roots = ozon ? ".tile-root, [data-widget=searchResultsV2] [data-index]"
+      : '[class*="catalogCard--"], .product-card, [data-nm-id]';
+    const title = ozon ? ".tsBody500Medium, .tsBody400Medium, [data-testid=productName]"
+      : '[data-testid="productName"], .product-card__name';
+    const price = ozon ? ".tsHeadline500Medium, .tsHeadline600Large, [data-testid=price]"
+      : 'ins[data-testid="product-card-current-price"], ins.price__lower-price, .product-card__price ins';
+    const seen = new Set();
+    function uniqueText(root, selector) {
+      return [...new Set([...root.querySelectorAll(selector)]
+        .filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden" &&
+          !el.closest('s,del,strike,[aria-hidden="true"]'))
+        .map(el => el.innerText.trim()).filter(Boolean))];
     }
-    for (const root of document.querySelectorAll(rootSelector)) {
-      if (!visible(root)) continue;
-      const fragment = clean(root);
-      let titleCount = 0;
-      for (const link of root.querySelectorAll(linkSelector)) {
-        const url = productUrl(link.href);
-        if (!url || new URL(url).hostname.replace(/^www\./, "") !== market) continue;
-        const anchor = clean(link);
-        anchor.setAttribute("href", url);
-        if (ozon) for (const title of link.querySelectorAll(titleSelector)) {
-          if (!visible(title) || !title.innerText.trim()) continue;
-          const value = clean(title);
-          value.textContent = title.innerText.trim();
-          anchor.append(value);
-          titleCount++;
-        }
-        fragment.append(anchor);
+    for (const root of document.querySelectorAll(roots)) {
+      if (!root.getClientRects().length) continue;
+      const links = new Map();
+      for (const anchor of root.querySelectorAll("a[href]")) {
+        const link = productUrl(anchor.href);
+        if (!link) continue;
+        const url = new URL(link);
+        if (url.hostname.replace(/^www\./, "") !== market) continue;
+        const match = ozon ? url.pathname.match(/^\/product\/(?:[^/]+-)?(\d+)\/?$/i)
+          : url.pathname.match(/^\/catalog\/(\d+)\/detail\.aspx\/?$/i);
+        if (match) links.set(match[1], link);
       }
-      if (!ozon) for (const title of root.querySelectorAll(titleSelector + ',[data-testid="productBrand"]')) {
-        if (!visible(title) || !title.innerText.trim()) continue;
-        const value = clean(title);
-        value.textContent = title.innerText.trim();
-        fragment.append(value);
-        if (title.matches(titleSelector)) titleCount++;
-      }
-      const prices = [...root.querySelectorAll(priceSelector)].filter(visible);
-      for (const price of prices) {
-        const value = clean(price);
-        value.textContent = price.innerText.trim();
-        fragment.append(value);
-      }
-      if (titleCount && prices.length && fragment.querySelector("a[href]")) {
-        html += fragment.outerHTML;
-        visibleCards++;
-      }
+      if (links.size !== 1) continue;
+      const [[id, url]] = links;
+      if (seen.has(id)) continue;
+      const titles = uniqueText(root, title);
+      const prices = uniqueText(root, price).filter(t => /^(?:\d{1,10}|\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3}){1,3})(?:[.,]\d{1,2})?\s*(?:₽|руб\.?|RUB)$/iu.test(t));
+      if (titles.length !== 1 || prices.length !== 1) continue;
+      const brands = uniqueText(root, '[data-testid="productBrand"], .product-card__brand');
+      const existing = lists.find(entry => entry.url === url);
+      if (existing && JSON.stringify(existing.offers).match(/outofstock|soldout|discontinued/i)) continue;
+      lists.unshift({ ...existing, "@type": "Product", url, name: titles[0],
+        brand: brands.length === 1 ? brands[0] : existing?.brand,
+        offers: { price: prices[0], priceCurrency: "RUB" } });
+      seen.add(id);
+      visibleCards++;
       if (visibleCards >= 20) break;
+    }
+    node.textContent = JSON.stringify({ "@type": "ItemList", itemListElement: lists.slice(0, 100) }).replace(/</g, "\\u003c");
+    html = node.outerHTML;
+  }
+  // Только основной блок цены. Две разные цены (например, с картой и без)
+  // нельзя выбирать по умолчанию. Не переносим в приложение весь HTML страницы.
+  let visibleProduct = false;
+  const priceMeta = 'meta[property="product:price:amount"], meta[itemprop="price"]';
+  if (kind === "product" && !products.some(priced) && !document.querySelector(priceMeta)) {
+    const visible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden" &&
+      !el.closest('s,del,strike,[aria-hidden="true"],[class*="old-price"],[class*="installment"],[data-widget*="Installment"]');
+    const names = [...new Set([...document.querySelectorAll("h1")].filter(visible)
+      .map(el => el.innerText.trim()).filter(Boolean))];
+    const selector = location.hostname.endsWith("ozon.ru") ?
+      '[data-widget="webPrice"] span, [data-widget="webPrice"] [itemprop="price"], [data-widget="webPrice"] ins' :
+      '.price-block__final-price, .price-block__wallet-price, [data-testid="product-price"], [data-testid="price-block-price"], [data-testid="price-block-wallet-price"]';
+    const prices = new Set([...document.querySelectorAll(selector)].filter(visible)
+      .map(el => el.innerText.trim().replace(/\s+/gu, " "))
+      .filter(t => /^(?:\d{1,10}|\d{1,3}(?: \d{3}){1,3})(?:[.,]\d{1,2})? ?(?:₽|руб\.?|RUB)$/iu.test(t)));
+    if (names.length === 1 && prices.size === 1) {
+      const offer = {price: [...prices][0], priceCurrency: "RUB"};
+      const name = names[0];
+      if (!products.length) {
+        products.push({"@type":"Product", name, url:productUrl(location.href), offers:offer});
+        visibleProduct = true;
+      } else if (products.length === 1 && products[0].name === name &&
+                 !Array.isArray(products[0].offers) && Object.keys(products[0].offers).length === 0) {
+        products[0].offers = offer;
+        visibleProduct = true;
+      }
+      if (visibleProduct) {
+        node.textContent = JSON.stringify(products).replace(/</g, "\\u003c");
+        html = node.outerHTML;
+      }
     }
   }
   const selectors = ['meta[property="og:title"]', 'meta[name="title"]', 'meta[property="product:price:amount"]', 'meta[property="product:price:currency"]', 'meta[itemprop="price"]', 'meta[itemprop="priceCurrency"]', 'title'];

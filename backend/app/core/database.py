@@ -7,7 +7,7 @@ from app.core.config import settings
 # Подключение к PostgreSQL
 engine = create_engine(
     settings.DATABASE_URL,
-    echo=True,
+    echo=False,
     pool_pre_ping=True,
 )
 

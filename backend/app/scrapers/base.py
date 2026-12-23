@@ -242,6 +242,11 @@ class BaseScraper(ABC):
             raise ValueError("Товар недоступен. Цена не обновлена.")
 
         price = self._to_decimal(offers.get("price"))
+        # У диапазона цен нельзя достоверно определить конкретную цену.
+        if price is None and offers.get("price") is None:
+            low = self._to_decimal(offers.get("lowPrice"))
+            if low is not None and low == self._to_decimal(offers.get("highPrice")):
+                price = low
         currency = offers.get("priceCurrency", "RUB")
 
         brand = data.get("brand")

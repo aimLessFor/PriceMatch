@@ -114,7 +114,7 @@ def save_parsed_product(
         target = None
         if product_id is not None:
             target = db.get(Product, product_id)
-            if target is None or target.is_demo != is_demo:
+            if target is None or target.archived or target.is_demo != is_demo:
                 raise ValueError("Товар не найден в выбранном источнике данных.")
 
         offer = db.scalar(select(Offer).where(
@@ -123,6 +123,8 @@ def save_parsed_product(
             Offer.is_demo == is_demo,
         ).with_for_update())
         if offer is not None:
+            if offer.product.archived:
+                raise ValueError("Товар удалён администратором.")
             if offer.currency != "RUB":
                 raise ValueError("У существующего предложения другая валюта.")
             existing_snapshot = db.scalar(select(PriceSnapshot.id).where(

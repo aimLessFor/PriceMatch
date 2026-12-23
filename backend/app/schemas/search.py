@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 
 
 class SearchRequest(BaseModel):
+    browser_ready: bool = False
+    refresh: bool = False
     text_or_url: str = Field(min_length=1, max_length=1000)
     limit: int = Field(default=20, ge=1, le=20)
     min_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)

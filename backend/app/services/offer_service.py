@@ -24,12 +24,12 @@ def link_offer_to_product(
 
     product = db.get(Product, product_id)
 
-    if product is None:
+    if product is None or product.archived:
         raise ProductNotFoundError
 
     offer = db.get(Offer, offer_id)
 
-    if offer is None:
+    if offer is None or offer.product.archived:
         raise OfferNotFoundError
     if product.is_demo != offer.is_demo:
         raise ValueError("Нельзя связывать учебные и реальные предложения.")

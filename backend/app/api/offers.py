@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.auth import get_current_user, require_admin
 from app.core.database import get_db
 from app.models import Product, Offer, PriceHistory, PriceSnapshot
 from app.schemas.offer import OfferCreate, OfferResponse
@@ -22,6 +23,7 @@ from app.services.price_history_service import (
 )
 
 router = APIRouter(
+    dependencies=[Depends(get_current_user)],
     prefix="/offers",
     tags=["Offers"],
 )
@@ -29,7 +31,7 @@ router = APIRouter(
 
 @router.post(
     "/",
-    response_model=OfferResponse,
+    response_model=OfferResponse, dependencies=[Depends(require_admin)],
     status_code=status.HTTP_201_CREATED,
 )
 def create_offer(
@@ -38,7 +40,7 @@ def create_offer(
 ):
     product = db.get(Product, offer_data.product_id)
 
-    if product is None:
+    if product is None or product.archived:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Product not found",
@@ -85,7 +87,7 @@ def get_product_offers(
 ):
     product = db.get(Product, product_id)
 
-    if product is None:
+    if product is None or product.archived:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Product not found",
@@ -109,7 +111,7 @@ def get_offer_history_endpoint(
 ):
     offer = db.get(Offer, offer_id)
 
-    if offer is None:
+    if offer is None or offer.product.archived:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Offer not found",
@@ -120,7 +122,8 @@ def get_offer_history_endpoint(
 
 @router.get("/{offer_id}/snapshots", response_model=list[PriceSnapshotResponse])
 def get_offer_snapshots(offer_id: UUID, db: Session = Depends(get_db)):
-    if db.get(Offer, offer_id) is None:
+    offer = db.get(Offer, offer_id)
+    if offer is None or offer.product.archived:
         raise HTTPException(status_code=404, detail="Offer not found")
     return db.scalars(
         select(PriceSnapshot).where(PriceSnapshot.offer_id == offer_id)
@@ -130,20 +133,23 @@ def get_offer_snapshots(offer_id: UUID, db: Session = Depends(get_db)):
 
 @router.patch(
     "/{offer_id}/price",
-    response_model=OfferResponse,
+    response_model=OfferResponse, dependencies=[Depends(require_admin)],
 )
 def update_offer_price_endpoint(
     offer_id: UUID,
     price_data: OfferPriceUpdate,
     db: Session = Depends(get_db),
 ):
+    current = db.get(Offer, offer_id)
+    if current is None or current.product.archived:
+        raise HTTPException(404, "Предложение не найдено.")
     offer = update_offer_price(
         db=db,
         offer_id=offer_id,
         new_price=price_data.price,
     )
 
-    if offer is None:
+    if offer is None or offer.product.archived:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Offer not found",

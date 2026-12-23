@@ -29,7 +29,7 @@ button.addEventListener("click", async () => {
     }
 
     const [app] = await chrome.tabs.query({
-      url: ["http://127.0.0.1:5173/*", "http://localhost:5173/*"],
+      url: ["http://127.0.0.1:5173/*", "http://localhost:5173/*", "http://127.0.0.1:5174/*", "http://localhost:5174/*"],
     });
     if (!app?.id) {
       throw new Error("Сначала откройте PriceMatch в другой вкладке браузера.");
@@ -49,9 +49,9 @@ button.addEventListener("click", async () => {
 
     await chrome.scripting.executeScript({
       target: { tabId: app.id },
-      args: [snapshot],
+      args: [{ url: new URL(snapshot.url).origin + new URL(snapshot.url).pathname, html: snapshot.html }],
       func: (data) => {
-        if (!["http://127.0.0.1:5173", "http://localhost:5173"].includes(location.origin)) {
+        if (!["http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:5174", "http://localhost:5174"].includes(location.origin)) {
           throw new Error("Вкладка PriceMatch изменилась.");
         }
         sessionStorage.setItem("pricematch.browserSnapshot", JSON.stringify(data));

@@ -2,7 +2,8 @@ import asyncio
 import hashlib
 import json
 import logging
-from dataclasses import asdict
+from dataclasses import asdict, replace
+import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -10,7 +11,8 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
-from app.models import SearchJob
+from app.models import SearchJob, Product, Offer
+from uuid import UUID
 from app.schemas.search import BrowserPages, SearchJobResponse, SearchRequest
 from app.scrapers.browser_catalog import BROWSER_PARSER_VERSION
 from app.scrapers.catalog import CollectionOptions
@@ -69,6 +71,9 @@ def _request_data(payload: SearchRequest):
     else:
         input_key = " ".join(value.casefold().split())
     options = CollectionOptions.from_env()
+    # Автовыбор только при отсутствии явно заданного режима.
+    if payload.browser_ready and not os.getenv("PRICEMATCH_SCRAPER_MODE", "").strip():
+        options = replace(options, mode="browser")
     match_settings = MatchingSettings()
     if options.mode not in ("live", "demo", "snapshot", "browser"):
         raise ValueError("Неизвестный режим сбора.")
@@ -97,9 +102,9 @@ def enqueue_search(db: Session, owner_id: int, payload: SearchRequest) -> tuple[
     conditions = (SearchJob.owner_id == owner_id, SearchJob.cache_key == key)
     _expire_jobs(db, now, *conditions)
     cached = db.scalar(select(SearchJob).where(
-        *conditions, SearchJob.status.in_(("done", "partial")), SearchJob.finished_at >= now - CACHE_TTL,
+        *conditions, SearchJob.status == "done", SearchJob.finished_at >= now - CACHE_TTL,
     ).order_by(SearchJob.finished_at.desc()).limit(1))
-    if cached is not None:
+    if cached is not None and not payload.refresh:
         db.commit()
         return cached, True, False
     active = db.scalar(select(SearchJob).where(
@@ -125,12 +130,26 @@ def get_search_job(db: Session, owner_id: int, job_id: str) -> SearchJob | None:
     return db.scalar(select(SearchJob).where(SearchJob.id == job_id, SearchJob.owner_id == owner_id))
 
 
-def job_response(job: SearchJob, cached: bool = False) -> SearchJobResponse:
+def job_response(job: SearchJob, cached: bool = False, *, db: Session | None = None) -> SearchJobResponse:
+    result = job.result
+    # Снимки заданий остаются неизменными, но удалённую карточку из кэша не показываем.
+    if db is not None and result and job.request["mode"] in ("live", "browser"):
+        keys = ("groups", "excluded")
+        ids = {UUID(o["id"]) for key in keys for group in result[key] for o in group["offers"]}
+        if ids:
+            hidden = {str(value) for value in db.scalars(select(Offer.id).join(Product).where(
+                Offer.id.in_(ids), Product.archived.is_(True)))}
+            if hidden:
+                result = dict(result)
+                for key in keys:
+                    result[key] = [g for g in result[key] if not any(o["id"] in hidden for o in g["offers"])]
+                result["message"] = "Часть предложений скрыта администратором."
+
     return SearchJobResponse(
         job_id=job.id, status=job.status, cached=cached, request=job.request,
         created_at=_utc(job.created_at), started_at=_utc(job.started_at),
         finished_at=_utc(job.finished_at), deadline_at=_utc(job.deadline_at),
-        errors=job.errors, result=job.result,
+        errors=job.errors, result=result,
     )
 
 

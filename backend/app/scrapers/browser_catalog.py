@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from app.schemas.search import BrowserPage, BrowserPages
 from app.scrapers.catalog import CatalogReader, CatalogResult, parse_search_html
 
-BROWSER_PARSER_VERSION = "1.2.4"
+BROWSER_PARSER_VERSION = "1.3.1"
 
 
 class BrowserCatalog:

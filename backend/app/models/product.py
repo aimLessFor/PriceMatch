@@ -36,6 +36,7 @@ class Product(Base):
         nullable=True,
     )
 
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
 
     offers: Mapped[list["Offer"]] = relationship(

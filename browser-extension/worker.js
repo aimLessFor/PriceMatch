@@ -89,11 +89,11 @@ async function scrapePage(url, kind, task, timeout = 20000) {
       if (rejection) throw new Error(rejection);
       if (!data || !matchesPage(data.url, url, kind)) throw new Error(`Браузер перешёл на другую страницу (${describeNavigation(data?.url, kind)}).`);
       diagnostics = ` JSON-LD: ${data.structuredBlocks}; товары ItemList: ${data.listedProducts}; видимые карточки: ${data.visibleCards}.`;
+      if (new TextEncoder().encode(data.html).length > 500000) throw new Error("Слишком большой объём товарных данных.");
       if (kind === "search" && !data.hasPrice && data.cardLinks.length && Date.now() - started >= 4000) {
         return { url: publicPageUrl(data.url), html: data.html, cardLinks: data.cardLinks };
       }
       if (!data.hasPrice) continue;
-      if (new TextEncoder().encode(data.html).length > 500000) throw new Error("Слишком большой объём товарных данных.");
       // Возвращаем только проверенный исходный адрес и отобранные товарные поля.
       return { url: publicPageUrl(data.url), html: data.html };
     }

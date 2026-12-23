@@ -25,7 +25,7 @@ def create_search(
         job, cached, created = enqueue_search(db, current_user.id, payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    result = job_response(job, cached)
+    result = job_response(job, cached, db=db)
     if created and job.request["mode"] != "browser":
         background_tasks.add_task(run_search_job, job.id)
     elif cached:
@@ -66,7 +66,7 @@ def submit_browser_pages(job_id: str, pages: BrowserPages, background_tasks: Bac
     job = browser_job(db, current_user.id, job_id)
     if job.status == "queued":
         background_tasks.add_task(run_search_job, job.id, pages)
-    return job_response(job)
+    return job_response(job, db=db)
 
 
 @router.get("/{job_id}", response_model=SearchJobResponse)
@@ -75,4 +75,4 @@ def read_search(job_id: str, db: Session = Depends(get_db),
     job = get_search_job(db, current_user.id, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Поисковое задание не найдено.")
-    return job_response(job)
+    return job_response(job, db=db)

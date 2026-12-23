@@ -71,6 +71,9 @@ def test_import_and_link(tmp_path, monkeypatch):
         assert db.query(PriceHistory).count() == 2
         second = save_parsed_product(db, WildberriesScraper().parse_html(html(item(4490,"999999")), WB)[0])
         oid = second.id
+    from app.api.auth import get_current_user
+    from types import SimpleNamespace
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: SimpleNamespace(is_admin=True))
     with TestClient(app) as client:
         for _ in range(2):
             assert client.post(f"/api/v1/products/{pid}/offers/{oid}/link").status_code == 200

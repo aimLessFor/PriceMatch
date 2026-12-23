@@ -18,7 +18,7 @@ class MatchingSettings(BaseSettings):
 
 
 MatchStatus = Literal["exact", "fuzzy", "uncertain", "unmatched"]
-MatchMethod = Literal["gtin", "rapidfuzz", "none"]
+MatchMethod = Literal["gtin", "rapidfuzz", "title", "none"]
 
 
 @dataclass
@@ -187,6 +187,22 @@ def compare_offers(left: CatalogOffer, right: CatalogOffer, settings: MatchingSe
         return MatchDecision("uncertain", "none", 0, "В самой карточке указаны разные варианты.")
     if gtin_left and gtin_left == gtin_right:
         return MatchDecision("exact", "gtin", 100, "Совпадает действительный GTIN, противоречий нет.")
+
+    # В выдаче часто есть только название, а модель не размечена отдельно.
+    # Не используем сходство подстрок как доказательство совпадения.
+    if not left.model and not right.model and a == b and not (left.gtin or right.gtin):
+        def full_name(item):
+            title = normalized(item.title)
+            brand = normalized(item.brand) if item.brand else ""
+            if brand and not set(brand.split()).issubset(title.split()):
+                return brand + " " + title
+            return title
+
+        title = full_name(left)
+        if title == full_name(right) and len(title.split()) >= 2 and not _is_accessory(left):
+            # Буквенно-цифровой код модели, например WH1000XM5 или G502.
+            if re.search(r"\b[a-zа-я]{1,8}\d{2,}[a-zа-я0-9]*\b", title):
+                return MatchDecision("fuzzy", "title", 100, "Одинаковые названия и код модели. Проверьте комплект.")
 
     score = round(fuzz.WRatio(normalized(left.title), normalized(right.title)), 2)
     if score < settings.fuzzy_threshold:

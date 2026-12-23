@@ -59,6 +59,10 @@ export async function apiFetch<T>(
       // Ответ сервера не содержит JSON.
     }
 
+    if (response.status === 401 && token && getToken() === token && !path.startsWith("/auth/login")) {
+      clearToken();
+      window.dispatchEvent(new Event("pricematch:logout"));
+    }
     throw new ApiError(detail, response.status);
   }
 
@@ -71,6 +75,7 @@ export async function apiFetch<T>(
 
 export interface User {
   id: number;
+  is_admin: boolean;
   username: string;
   email: string;
 }
@@ -204,6 +209,8 @@ export type MatchStatus = "exact" | "fuzzy" | "uncertain" | "unmatched";
 export type DataMode = "live" | "demo" | "snapshot" | "browser";
 
 export interface SearchRequest {
+  browser_ready?: boolean;
+  refresh?: boolean;
   text_or_url: string;
   min_price?: string;
   max_price?: string;
@@ -230,7 +237,7 @@ export interface SearchGroup {
   product_id: string;
   title: string;
   status: MatchStatus;
-  match_method: "gtin" | "rapidfuzz" | "none";
+  match_method: "gtin" | "rapidfuzz" | "title" | "none";
   score: number;
   reason: string;
   offers: SearchOffer[];

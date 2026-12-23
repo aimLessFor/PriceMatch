@@ -1,15 +1,17 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useNavigate, useLocation } from "react-router-dom";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import {
-  ApiError, clearToken, getToken, startSearch, getSearchJob, collectBrowserSearch,
+  apiFetch, type User, ApiError, clearToken, getToken, startSearch, getSearchJob, collectBrowserSearch,
   getPriceHistory, getPriceSnapshots,
   type Marketplace, type SearchGroup, type SearchJob, type SearchOffer,
   type PriceHistory, type PriceSnapshot,
 } from "./api";
+import { Shelves, Admin, SaveButton, ImportCard } from "./Workspace";
 import "./App.css";
+import "./workspace.css";
 
 const MARKETS = [
   { id: "ozon", name: "Ozon", letter: "O" },
@@ -182,6 +184,29 @@ function HistoryPanel({ view }: { view: HistoryView }) {
 
 function Dashboard() {
   const navigate = useNavigate();
+  const path = useLocation().pathname;
+  useEffect(() => { window.scrollTo(0, 0); }, [path]);
+  const [user, setUser] = useState<User>();
+  const [refresh, setRefresh] = useState(false);
+  const [revision, bump] = useState(0);
+  const [extension, setExtension] = useState(false);
+  useEffect(() => {
+    const observe = () => setExtension(document.documentElement.dataset.priceMatchScraper === "ready");
+    const watcher = new MutationObserver(observe);
+    watcher.observe(document.documentElement, { attributes:true, attributeFilter:["data-price-match-scraper"] });
+    observe();
+    const exit = () => navigate("/login", {replace:true});
+    window.addEventListener("pricematch:logout", exit);
+    const controller = new AbortController();
+    apiFetch<User>("/auth/me", {signal: controller.signal}).then(setUser).catch((e) => {
+      if (!controller.signal.aborted) setError(e.message);
+    });
+    return () => {
+      watcher.disconnect();
+      window.removeEventListener("pricematch:logout", exit);
+      controller.abort();
+    };
+  },[navigate]);
   const [query, setQuery] = useState("");
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
@@ -201,6 +226,7 @@ function Dashboard() {
   function logout() {
     searchController.current?.abort();
     historyController.current?.abort();
+    sessionStorage.removeItem("pricematch.browserSnapshot");
     clearToken();
     navigate("/login", { replace: true });
   }
@@ -229,6 +255,8 @@ function Dashboard() {
     try {
       let next = await startSearch({
         text_or_url: text,
+        browser_ready: document.documentElement.dataset.priceMatchScraper === "ready",
+        refresh,
         ...(minPrice ? { min_price: minPrice } : {}),
         ...(maxPrice ? { max_price: maxPrice } : {}),
       }, controller.signal);
@@ -311,17 +339,30 @@ function Dashboard() {
                    onClick={() => void toggleHistory(group)}>{open ? "Скрыть" : "История"}</button>;
   }
 
+  function saves(group: SearchGroup, market: Marketplace) {
+    const item = group[market];
+    return item && !demo && !snapshot ? <div className="pm-save"><SaveButton key={item.id} id={item.id}/></div> : null;
+  }
+
   return (
     <div className="app-shell buyer-shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">P</span>PriceMatch</div>
         <div className="topbar-right">
-          <span className="topbar-caption">Сравнение маркетплейсов</span>
+          <span className="topbar-caption">{user?.username}</span>
           <button type="button" className="logout-button" onClick={logout}>Выйти</button>
         </div>
       </header>
 
       <main className="buyer-dashboard">
+        <nav className="pm-nav" aria-label="Основное меню">
+          {Object.entries({"/":"Поиск","/catalog":"Каталог","/saved":"Мой список",...(user?.is_admin ? {"/admin":"Админка"} : {})})
+            .map(([url,label])=><button type="button" className={"pm-btn "+(path===url ? "solid" : "")}
+              key={url} onClick={()=>navigate(url)}>{label}</button>)}
+        </nav>
+        <ImportCard onOpen={()=>{bump(v=>v+1); navigate("/saved");}}/>
+        {path === "/admin" ? (user?.is_admin ? <Admin/> : <p>{user?"Доступ только для администратора.":error||"Проверяем права…"}</p>) :
+         path === "/catalog" || path === "/saved" ? <Shelves key={path+revision} catalog={path==="/catalog"}/> : <>
         <section className="buyer-intro">
           <div>
             <h1>Найдите лучшую цену</h1>
@@ -354,6 +395,13 @@ function Dashboard() {
               </label>
             </div>
           </form>
+          <div className="pm-info">
+            <span className={extension?"pm-good":""}>{extension?"Расширение подключено":"Расширение не обнаружено. После установки обновите вкладку."}</span>
+            <label><input type="checkbox" checked={refresh} onChange={e=>setRefresh(e.target.checked)}/> Запросить новые цены без кэша</label>
+          </div>
+          {job && !active && (job.status === "failed" || job.status === "partial") &&
+            <p className="pm-help">Не удалось получить все цены. Можно открыть карточку на площадке и нажать «Собрать карточку» в расширении
+              или <button type="button" className="pm-btn" onClick={()=>navigate("/saved")}>ввести цену вручную</button></p>}
           {error && <div className="buyer-alert" role="alert">{error}</div>}
         </section>
 
@@ -363,6 +411,7 @@ function Dashboard() {
               <h2>{active ? "Идёт поиск" : job?.status === "partial" ? "Часть данных получена" :
                 job?.status === "failed" ? "Поиск не выполнен" : job && isActive(job) ? "Опрос остановлен" : "Поиск завершён"}</h2>
               <div className="buyer-mode-labels">
+                {job?.request.mode === "live" && <span className="buyer-demo">Сбор на сервере</span>}
                 {demo && <span className="buyer-demo">Учебные данные</span>}
                 {snapshot && <span className="buyer-demo">Сохранённые HTML-снимки</span>}
                 {job?.request.mode === "browser" && <span className="buyer-demo">Сбор через браузер</span>}
@@ -416,10 +465,10 @@ function Dashboard() {
                               <td className="buyer-product-cell">
                                 <strong>{group.title}</strong>
                                 {variantName(group) && <span className="buyer-variant">{variantName(group)}</span>}
-                                <span className="buyer-match">{group.match_method === "gtin" ? "Совпадение GTIN" : "Совпадение " + percent.format(group.score) + "%"}</span>
+                                <span className="buyer-match">{group.match_method === "gtin" ? "Совпадение GTIN" : group.match_method === "title" ? group.reason : "Совпадение " + percent.format(group.score) + "%"}</span>
                               </td>
-                              <td><span className="buyer-mobile-label">Ozon</span><OfferPrice offer={group.ozon} demo={demo} highlight={winner === "ozon"} /></td>
-                              <td><span className="buyer-mobile-label">Wildberries</span><OfferPrice offer={group.wildberries} demo={demo} highlight={winner === "wildberries"} /></td>
+                              <td><span className="buyer-mobile-label">Ozon</span><OfferPrice offer={group.ozon} demo={demo} highlight={winner === "ozon"} />{saves(group,"ozon")}</td>
+                              <td><span className="buyer-mobile-label">Wildberries</span><OfferPrice offer={group.wildberries} demo={demo} highlight={winner === "wildberries"} />{saves(group,"wildberries")}</td>
                               <td><span className="buyer-mobile-label">Экономия</span>
                                 <strong className="buyer-saving">{formatPrice(group.difference_rub)}</strong>
                                 <span className="buyer-variant">{group.savings_percent == null ? "—" : percent.format(Number(group.savings_percent)) + "%"}</span>
@@ -456,8 +505,8 @@ function Dashboard() {
                           <small>{group.reason}</small>
                         </div>
                         <div className="buyer-single-prices">
-                          <div><span className="buyer-mobile-label buyer-always-label">Ozon</span><OfferPrice offer={group.ozon} demo={demo} /></div>
-                          <div><span className="buyer-mobile-label buyer-always-label">Wildberries</span><OfferPrice offer={group.wildberries} demo={demo} /></div>
+                          <div><span className="buyer-mobile-label buyer-always-label">Ozon</span><OfferPrice offer={group.ozon} demo={demo} />{saves(group,"ozon")}</div>
+                          <div><span className="buyer-mobile-label buyer-always-label">Wildberries</span><OfferPrice offer={group.wildberries} demo={demo} />{saves(group,"wildberries")}</div>
                         </div>
                         <div className="buyer-single-meta"><CheckTime group={group} />{historyButton(group)}</div>
                       </div>
@@ -485,6 +534,7 @@ function Dashboard() {
             <p>Результаты появятся после поиска.</p>
           </section>
         )}
+        </>}
       </main>
     </div>
   );
@@ -501,8 +551,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-        <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
       </Routes>
     </BrowserRouter>
   );

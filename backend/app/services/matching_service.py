@@ -102,7 +102,7 @@ def find_similar_products(
     }
 
     products = db.scalars(
-        select(Product).where(Product.is_demo == is_demo)
+        select(Product).where(Product.is_demo == is_demo, Product.archived.is_(False))
     ).all()
 
     matches = []

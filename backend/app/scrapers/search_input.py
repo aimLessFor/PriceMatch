@@ -34,7 +34,8 @@ def counterpart_query(offer: CatalogOffer) -> str:
         str(value) for value in offer.attributes.values()
         if isinstance(value, (str, int)) and not isinstance(value, bool) and value
     )
-    parts.extend(sorted(capacity_tokens(offer.title)))
+    existing = _words(" ".join(parts))
+    parts.extend(t for t in sorted(capacity_tokens(offer.title)) if not _words(t) <= existing)
     return " ".join(parts)
 
 
