@@ -1,7 +1,7 @@
 
 import uuid
 
-from sqlalchemy import String
+from sqlalchemy import Boolean, String, false
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -35,6 +35,8 @@ class Product(Base):
         String(150),
         nullable=True,
     )
+
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
 
     offers: Mapped[list["Offer"]] = relationship(
         back_populates="product",

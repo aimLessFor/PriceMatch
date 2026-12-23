@@ -7,7 +7,10 @@ from sqlalchemy import (
     Numeric,
     Boolean,
     ForeignKey,
-    UniqueConstraint,
+    Index,
+    JSON,
+    false,
+    func,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -17,13 +20,6 @@ from app.core.database import Base
 class Offer(Base):
     __tablename__ = "offers"
 
-    __table_args__ = (
-        UniqueConstraint(
-            "marketplace",
-            "external_id",
-            name="uq_marketplace_external_id",
-        ),
-    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -45,6 +41,22 @@ class Offer(Base):
     external_id: Mapped[str] = mapped_column(
         String(150),
         nullable=False,
+    )
+
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    title: Mapped[str | None] = mapped_column(String(500))
+    brand: Mapped[str | None] = mapped_column(String(150))
+    model: Mapped[str | None] = mapped_column(String(200))
+    category: Mapped[str | None] = mapped_column(String(150))
+    gtin: Mapped[str | None] = mapped_column(String(14))
+    variant_attributes: Mapped[dict | None] = mapped_column(JSON)
+
+    __table_args__ = (
+        Index(
+            "uq_offer_scope_marketplace_external_id",
+            func.lower(marketplace), external_id, is_demo,
+            unique=True,
+        ),
     )
 
     price: Mapped[Decimal] = mapped_column(

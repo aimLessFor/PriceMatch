@@ -85,6 +85,7 @@ def find_similar_products(
     model: str | None = None,
     category: str | None = None,
     limit: int = 5,
+    is_demo: bool = False,
 ) -> list[dict]:
     """
     Находит наиболее похожие товары в базе данных.
@@ -101,7 +102,7 @@ def find_similar_products(
     }
 
     products = db.scalars(
-        select(Product)
+        select(Product).where(Product.is_demo == is_demo)
     ).all()
 
     matches = []

@@ -1,11 +1,17 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
-from typing import Any
+from datetime import datetime
+from decimal import Decimal
+from typing import Any, TYPE_CHECKING
 import json
+import re
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
+
+if TYPE_CHECKING:
+    from app.scrapers.catalog import CollectionOptions
 
 
 @dataclass
@@ -20,6 +26,12 @@ class ParsedProduct:
     category: str | None = None
     product_url: str | None = None
     external_id: str | None = None
+    model: str | None = None
+    gtin: str | None = None
+    variant_attributes: dict | None = None
+    observed_at: datetime | None = None
+    source: str = "live"
+    run_id: str | None = None
 
 
 class BaseScraper(ABC):
@@ -27,37 +39,67 @@ class BaseScraper(ABC):
 
     timeout = 20.0
 
+    def __init__(self, collection_options: "CollectionOptions | None" = None):
+        self.collection_options = collection_options
+
     @property
     @abstractmethod
     def marketplace(self) -> str:
         pass
 
-    async def fetch_html(self, url: str) -> str:
-        from urllib.parse import urlparse, urljoin
+    async def search(self, query: str, limit: int = 20):
+        from app.scrapers.catalog import CatalogReader
+        return await CatalogReader(self).search(query, limit)
 
-        allowed_domains = (
-            "ozon.ru",
-            "wildberries.ru",
+    async def get_product(self, url: str):
+        from app.scrapers.catalog import CatalogReader
+        return await CatalogReader(self).get_product(url)
+
+    async def fetch_live_product(self, url: str) -> list[ParsedProduct]:
+        import asyncio
+        from app.scrapers.browser import render_product
+
+        if not self.card_id(url):
+            raise ValueError("Нужна полная ссылка на карточку товара с артикулом.")
+        final_url, html = await self.fetch_document(url)
+        products = self.parse_html(html, url)
+        if any(product.price is not None for product in products) or "<script" not in html.lower():
+            return products
+        return await asyncio.to_thread(render_product, self, final_url, html, url)
+
+    def is_allowed_url(self, url: str) -> bool:
+        try:
+            parsed = urlparse(url)
+            port = parsed.port
+        except ValueError:
+            return False
+        domain = self.marketplace.lower() + ".ru"
+        host = parsed.hostname or ""
+        return (
+            parsed.scheme == "https"
+            and parsed.username is None and parsed.password is None
+            and port in (443, None)
+            and "\\" not in url
+            and not any(character.isspace() or ord(character) < 32 or ord(character) == 127 for character in url)
+            and (host == domain or host.endswith("." + domain))
         )
 
-        def is_allowed_url(candidate: str) -> bool:
-            parsed = urlparse(candidate)
+    def is_search_url(self, url: str) -> bool:
+        path = urlparse(url).path
+        if self.marketplace == "Ozon":
+            return path in ("/search", "/search/")
+        return path == "/catalog/0/search.aspx"
 
-            if parsed.scheme != "https" or not parsed.hostname:
-                return False
+    async def fetch_html(self, url: str) -> str:
+        _, html = await self.fetch_document(url)
+        return html
 
-            if parsed.username or parsed.password:
-                return False
-
-            hostname = parsed.hostname.lower()
-
-            return any(
-                hostname == domain or hostname.endswith("." + domain)
-                for domain in allowed_domains
-            )
-
-        if not is_allowed_url(url):
+    async def fetch_document(self, url: str) -> tuple[str, str]:
+        if not self.is_allowed_url(url):
             raise ValueError("Недопустимый адрес маркетплейса.")
+        original_id = self.card_id(url)
+        if original_id is None and not self.is_search_url(url):
+            raise ValueError("Недопустимый путь страницы маркетплейса.")
 
         headers = {
             "User-Agent": (
@@ -87,50 +129,72 @@ class BaseScraper(ABC):
 
                     next_url = urljoin(current_url, location)
 
-                    if not is_allowed_url(next_url):
+                    if not self.is_allowed_url(next_url):
                         raise ValueError(
                             "Маркетплейс перенаправил на недопустимый адрес."
                         )
 
+                    if original_id and self.card_id(next_url) != original_id:
+                        raise ValueError("Перенаправление ведёт на другую карточку.")
+                    if original_id is None and not self.is_search_url(next_url):
+                        raise ValueError("Перенаправление ведёт за пределы поиска.")
                     current_url = next_url
                     continue
 
                 response.raise_for_status()
-                return response.text
+                return current_url, response.text
 
             raise ValueError(
                 "Превышено допустимое количество перенаправлений."
             )
 
+    def card_id(self, url: str) -> str | None:
+        path = urlparse(url).path
+        pattern = (r"^/product/(?:[^/]+-)?([0-9]+)/?$" if self.marketplace == "Ozon"
+                   else r"^/catalog/([0-9]+)(?:/detail[.]aspx)?/?$")
+        match = re.fullmatch(pattern, path, re.I)
+        return match.group(1) if match else None
+
     def parse_html(self, html: str, page_url: str | None = None) -> list[ParsedProduct]:
-        """Извлекает данные о товарах из HTML."""
-
         soup = BeautifulSoup(html, "html.parser")
-        products = []
-
-        # Сначала пробуем найти структурированные данные Schema.org.
+        items = []
         for script in soup.find_all("script", type="application/ld+json"):
-            raw_json = script.string or script.get_text()
-
             try:
-                data = json.loads(raw_json)
-            except (json.JSONDecodeError, TypeError):
+                items.extend(self._find_product_objects(json.loads(script.string or script.get_text())))
+            except (ValueError, TypeError, RecursionError):
                 continue
 
-            for item in self._find_product_objects(data):
-                product = self._convert_product(item, page_url)
-
-                if product:
-                    products.append(product)
-
-        # Если JSON-LD отсутствует, используем метатеги страницы.
-        if not products:
-            product = self._parse_metadata(soup, page_url)
-
-            if product:
-                products.append(product)
-
-        return products
+        target = self.card_id(page_url) if page_url else None
+        if items and target:
+            exact = []
+            for item in items:
+                url = item.get("url")
+                if isinstance(url, str) and self.card_id(url):
+                    if self.card_id(url) == target:
+                        exact.append(item)
+                elif str(item.get("sku")) == target:
+                    exact.append(item)
+            if exact:
+                items = exact
+            elif len(items) > 1 or items[0].get("url") or items[0].get("sku"):
+                raise ValueError("Не удалось подтвердить артикул основной карточки.")
+        if page_url and len(items) > 1:
+            raise ValueError("Найдено несколько товаров. Уточните ссылку.")
+        if not items:
+            meta = self._parse_metadata(soup, page_url)
+            return [meta] if meta else []
+        results = []
+        for item in items:
+            product = self._convert_product(item, page_url)
+            if not product:
+                continue
+            if product.price is None and len(items) == 1:
+                meta = self._parse_metadata(soup, page_url)
+                if meta and meta.name.casefold() == product.name.casefold():
+                    product.price = meta.price
+                    product.currency = meta.currency
+            results.append(product)
+        return results
 
     def _find_product_objects(self, data: Any) -> list[dict]:
         """Рекурсивно ищет объекты Product в JSON-LD."""
@@ -167,7 +231,15 @@ class BaseScraper(ABC):
 
         offers = data.get("offers", {})
         if isinstance(offers, list):
+            if len(offers) > 1:
+                raise ValueError("На странице несколько вариантов предложения.")
             offers = offers[0] if offers else {}
+        if not isinstance(offers, dict):
+            offers = {}
+        if str(offers.get("availability", "")).split("/")[-1].lower() in {
+            "outofstock", "soldout", "discontinued"
+        }:
+            raise ValueError("Товар недоступен. Цена не обновлена.")
 
         price = self._to_decimal(offers.get("price"))
         currency = offers.get("priceCurrency", "RUB")
@@ -177,15 +249,28 @@ class BaseScraper(ABC):
             brand = brand.get("name")
 
         category = data.get("category")
+        model = data.get("model")
+        gtin = next(
+            (data[key] for key in ("gtin", "gtin8", "gtin12", "gtin13", "gtin14")
+             if isinstance(data.get(key), str)),
+            None,
+        )
+        variants = {
+            key: data[key] for key in ("color", "size", "material")
+            if isinstance(data.get(key), str)
+        }
 
         return ParsedProduct(
             name=str(name).strip(),
             marketplace=self.marketplace,
             price=price,
             currency=currency,
-            brand=brand,
+            brand=brand if isinstance(brand, str) else None,
             category=category if isinstance(category, str) else None,
             product_url=page_url,
+            model=model if isinstance(model, str) else None,
+            gtin=gtin,
+            variant_attributes=variants or None,
         )
 
     def _parse_metadata(
@@ -205,23 +290,17 @@ class BaseScraper(ABC):
         if not name:
             return None
 
-        price_tag = (
-            soup.find("meta", property="product:price:amount")
-            or soup.find("meta", attrs={"itemprop": "price"})
-        )
+        price_tags = soup.select('meta[property="product:price:amount"], meta[itemprop="price"]')
+        prices = {self._to_decimal(tag.get("content")) for tag in price_tags}
+        if len(prices) > 1:
+            raise ValueError("В метатегах указаны разные цены товара.")
+        price = next(iter(prices), None)
 
-        price = self._to_decimal(
-            price_tag.get("content") if price_tag else None
-        )
-
-        currency_tag = soup.find(
-            "meta", property="product:price:currency"
-        )
-        currency = (
-            currency_tag.get("content")
-            if currency_tag
-            else "RUB"
-        )
+        currency_tags = soup.select('meta[property="product:price:currency"], meta[itemprop="priceCurrency"]')
+        currencies = {str(tag.get("content", "")).strip().upper() for tag in currency_tags}
+        if len(currencies) > 1:
+            raise ValueError("В метатегах указаны разные валюты товара.")
+        currency = next(iter(currencies), "RUB")
 
         return ParsedProduct(
             name=name.strip(),
@@ -236,8 +315,12 @@ class BaseScraper(ABC):
         if value is None:
             return None
 
-        try:
-            normalized = str(value).replace(",", ".").strip()
-            return Decimal(normalized)
-        except (InvalidOperation, ValueError):
+        raw = str(value).strip()
+        match = re.fullmatch(
+            r"([0-9]{1,10}|[0-9]{1,3}(?:[ \u00a0\u2009\u202f][0-9]{3}){1,3})"
+            r"([.,][0-9]{1,2})?(?:\s*(?:₽|руб[.]?|RUB))?", raw, re.I
+        )
+        if not match:
             return None
+        amount = Decimal("".join(match[1].split()) + (match[2] or "").replace(",", "."))
+        return amount if 0 < amount < 10**10 else None

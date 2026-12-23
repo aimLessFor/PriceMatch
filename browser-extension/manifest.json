@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "PriceMatch — сбор карточек",
+  "version": "1.2.4",
+  "description": "Собирает доступные структурированные данные поиска и карточек Ozon и Wildberries для PriceMatch.",
+  "permissions": ["activeTab", "scripting", "webRequest"],
+  "host_permissions": [
+    "http://127.0.0.1:5173/*", "http://localhost:5173/*",
+    "http://127.0.0.1:5174/*", "http://localhost:5174/*",
+    "https://www.ozon.ru/*", "https://ozon.ru/*",
+    "https://www.wildberries.ru/*", "https://wildberries.ru/*"
+  ],
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [{
+    "matches": ["http://127.0.0.1:5173/*", "http://localhost:5173/*", "http://127.0.0.1:5174/*", "http://localhost:5174/*"],
+    "js": ["bridge.js"]
+  }],
+  "action": {
+    "default_title": "PriceMatch — собрать карточку",
+    "default_popup": "popup.html"
+  }
+}

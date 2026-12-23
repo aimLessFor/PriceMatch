@@ -24,6 +24,8 @@ def link_offer_to_product(
     offer = db.get(Offer, offer_id)
     if offer is None:
         raise ValueError("Предложение маркетплейса не найдено")
+    if product.is_demo != offer.is_demo:
+        raise ValueError("Нельзя связывать учебные и реальные предложения.")
 
     previous_product_id = offer.product_id
 

@@ -23,7 +23,6 @@ from app.services.offer_service import (
     ProductNotFoundError,
     OfferNotFoundError,
 )
-from app.services.offer_linking_service import link_offer_to_product
 router = APIRouter(
     prefix="/products",
     tags=["Products"],
@@ -56,7 +55,7 @@ def get_products(
     db: Session = Depends(get_db),
 ):
     products = db.scalars(
-        select(Product).order_by(Product.name)
+        select(Product).where(Product.is_demo.is_(False)).order_by(Product.name)
     ).all()
 
     return products
@@ -148,6 +147,8 @@ def link_offer_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Offer not found",
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     return {
         "message": "Offer successfully linked to product",
@@ -156,21 +157,3 @@ def link_offer_endpoint(
         "product_id": offer.product_id,
         "marketplace": offer.marketplace,
     }
-
-@router.post("/{product_id}/offers/{offer_id}/link")
-def link_offer(
-    product_id: UUID,
-    offer_id: UUID,
-    db: Session = Depends(get_db),
-):
-    try:
-        return link_offer_to_product(
-            db=db,
-            offer_id=offer_id,
-            product_id=product_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        )

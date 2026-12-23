@@ -31,6 +31,8 @@ def link_offer_to_product(
 
     if offer is None:
         raise OfferNotFoundError
+    if product.is_demo != offer.is_demo:
+        raise ValueError("Нельзя связывать учебные и реальные предложения.")
 
     previous_product_id = offer.product_id
 

@@ -15,6 +15,17 @@ class PriceHistoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class PriceSnapshotResponse(BaseModel):
+    id: UUID
+    run_id: str
+    offer_id: UUID
+    price: Decimal
+    currency: str
+    observed_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class OfferPriceUpdate(BaseModel):
     price: Decimal = Field(
         gt=0,

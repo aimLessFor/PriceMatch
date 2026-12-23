@@ -7,11 +7,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models import Product, Offer, PriceHistory
+from app.models import Product, Offer, PriceHistory, PriceSnapshot
 from app.schemas.offer import OfferCreate, OfferResponse
 
 from app.schemas.price_history import (
     PriceHistoryResponse,
+    PriceSnapshotResponse,
     OfferPriceUpdate,
 )
 
@@ -47,6 +48,7 @@ def create_offer(
         **{
             **offer_data.model_dump(),
             "product_url": str(offer_data.product_url),
+            "is_demo": product.is_demo,
         }
     )
 
@@ -114,6 +116,16 @@ def get_offer_history_endpoint(
         )
 
     return get_offer_price_history(db, offer_id)
+
+
+@router.get("/{offer_id}/snapshots", response_model=list[PriceSnapshotResponse])
+def get_offer_snapshots(offer_id: UUID, db: Session = Depends(get_db)):
+    if db.get(Offer, offer_id) is None:
+        raise HTTPException(status_code=404, detail="Offer not found")
+    return db.scalars(
+        select(PriceSnapshot).where(PriceSnapshot.offer_id == offer_id)
+        .order_by(PriceSnapshot.observed_at, PriceSnapshot.id)
+    ).all()
 
 
 @router.patch(

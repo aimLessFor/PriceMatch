@@ -1,3 +1,4 @@
+from typing import Literal
 
 from uuid import UUID
 from decimal import Decimal
@@ -10,8 +11,14 @@ class OfferCreate(BaseModel):
     marketplace: str = Field(pattern=r"^(ozon|wildberries)$")
     external_id: str = Field(min_length=1, max_length=150)
     price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
-    currency: str = "RUB"
+    currency: Literal["RUB"] = "RUB"
     product_url: HttpUrl
+    title: str | None = Field(default=None, max_length=500)
+    brand: str | None = Field(default=None, max_length=150)
+    model: str | None = Field(default=None, max_length=200)
+    category: str | None = Field(default=None, max_length=150)
+    gtin: str | None = Field(default=None, max_length=14)
+    variant_attributes: dict | None = None
 
 
 class OfferResponse(BaseModel):
@@ -23,5 +30,12 @@ class OfferResponse(BaseModel):
     currency: str
     product_url: str
     is_available: bool
+    is_demo: bool = False
+    title: str | None = None
+    brand: str | None = None
+    model: str | None = None
+    category: str | None = None
+    gtin: str | None = None
+    variant_attributes: dict | None = None
 
     model_config = ConfigDict(from_attributes=True)
