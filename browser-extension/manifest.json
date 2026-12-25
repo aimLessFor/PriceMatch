@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PriceMatch — сбор карточек",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Собирает доступные структурированные данные поиска и карточек Ozon и Wildberries для PriceMatch.",
   "permissions": ["activeTab", "scripting", "webRequest"],
   "host_permissions": [

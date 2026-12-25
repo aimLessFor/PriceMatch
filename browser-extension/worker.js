@@ -61,10 +61,22 @@ async function scrapePage(url, kind, task, timeout = 20000) {
   if (!expected) throw new Error("Недопустимый адрес страницы Ozon или Wildberries.");
   const tab = await chrome.tabs.create({ url: "about:blank", active: false });
   task.tabId = tab.id;
+  const wb = expected.startsWith("wildberries.ru/");
+  let waitingForWB = false;
+  let shown = false;
   let rejection = null;
   let diagnostics = "";
   function inspect(details) {
     if (details.tabId !== tab.id || details.type !== "main_frame") return;
+    // A WB verification page is not a product. Wait for a successful
+    // main-frame response for the same search or product, without retrying.
+    if (wb && matchesPage(details.url, url, kind)) {
+      if (details.statusCode === 498) {
+        waitingForWB = true;
+        return;
+      }
+      if (details.statusCode >= 200 && details.statusCode < 300) waitingForWB = false;
+    }
     if (details.statusCode >= 400) rejection = `Площадка отклонила загрузку (HTTP ${details.statusCode}).`;
     if (details.redirectUrl && !matchesPage(details.redirectUrl, url, kind)) rejection = `Площадка перенаправила на другую страницу (${describeNavigation(details.redirectUrl, kind)}).`;
   }
@@ -75,18 +87,32 @@ async function scrapePage(url, kind, task, timeout = 20000) {
     if (task.cancelled) throw new Error("Поиск отменён.");
     await chrome.tabs.update(tab.id, { url });
     const started = Date.now();
-    const deadline = started + timeout;
+    // Leave time for the site's 25 s product / 50 s search cancellation.
+    const deadline = wb ? Math.min(task.wbDeadline, started + (timeout === 8000 ? timeout : 42000)) : started + timeout;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 500));
       if (task.cancelled) throw new Error("Поиск отменён.");
       if (rejection) throw new Error(rejection);
-      const current = await chrome.tabs.get(tab.id);
+      const current = await chrome.tabs.get(tab.id).catch(error => {
+        if (waitingForWB) throw new Error("Вкладка проверки Wildberries закрыта. Повторите поиск.");
+        throw error;
+      });
+      if (waitingForWB) {
+        if (current.url && current.url !== "about:blank" && current.status === "complete" &&
+            !matchesPage(current.url, url, kind)) throw new Error("Адрес вкладки Wildberries изменился.");
+        if (!shown && Date.now() - started >= 1500) {
+          shown = true;
+          await chrome.tabs.update(tab.id, { active: true });
+        }
+        continue;
+      }
       if (current.status !== "complete") continue;
       if (current.url === "about:blank") continue;
       if (!current.url || !matchesPage(current.url, url, kind)) throw new Error(`Браузер перешёл на другую страницу (${describeNavigation(current.url, kind)}).`);
       const [capture] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: captureStructuredHtml, args: [kind] });
       const data = capture?.result;
       if (rejection) throw new Error(rejection);
+      if (waitingForWB) continue;
       if (!data || !matchesPage(data.url, url, kind)) throw new Error(`Браузер перешёл на другую страницу (${describeNavigation(data?.url, kind)}).`);
       diagnostics = ` JSON-LD: ${data.structuredBlocks}; товары ItemList: ${data.listedProducts}; видимые карточки: ${data.visibleCards}.`;
       if (new TextEncoder().encode(data.html).length > 500000) throw new Error("Слишком большой объём товарных данных.");
@@ -97,6 +123,7 @@ async function scrapePage(url, kind, task, timeout = 20000) {
       // Возвращаем только проверенный исходный адрес и отобранные товарные поля.
       return { url: publicPageUrl(data.url), html: data.html };
     }
+    if (waitingForWB) throw new Error("Wildberries не подтвердил загрузку (HTTP 498). Откройте WB в этом профиле Chrome, завершите проверку, если она появится, и повторите поиск.");
     throw new Error("Не найдены структурированные товарные данные с ценами." + diagnostics);
   } finally {
     chrome.webRequest.onHeadersReceived.removeListener(inspect);
@@ -106,6 +133,9 @@ async function scrapePage(url, kind, task, timeout = 20000) {
 }
 
 async function scrapeCollection(url, kind, task) {
+  if (pageKey(url, kind)?.startsWith("wildberries.ru/")) {
+    task.wbDeadline = Date.now() + (kind === "search" ? 47000 : 23000);
+  }
   const page = await scrapePage(url, kind, task);
   if (!page.cardLinks?.length) return page;
   const cards = [];
@@ -113,6 +143,7 @@ async function scrapeCollection(url, kind, task) {
   for (const link of page.cardLinks) {
     if (task.cancelled) throw new Error("Поиск отменён.");
     try {
+      if (task.wbDeadline && Date.now() + 1200 >= task.wbDeadline) break;
       cards.push(await scrapePage(link, "product", task, 8000));
     } catch (error) {
       failures.push(error.message);

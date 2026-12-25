@@ -6,12 +6,14 @@ PriceMatch помогает сопоставить предложения дву
 
 ### Онлайн-проверка без Docker
 
-1. [Скачайте расширение для Render](https://raw.githubusercontent.com/aimLessFor/PriceMatch/refs/heads/feature/migrate-to-django/PriceMatch-Render-Extension.zip) и распакуйте ZIP в отдельную папку. Если уже скачали весь проект, используйте папку `browser-extension-render`.
+1. [Скачайте расширение 1.3.2 для Render](https://raw.githubusercontent.com/aimLessFor/PriceMatch/refs/heads/feature/migrate-to-django/PriceMatch-Render-Extension.zip) и распакуйте ZIP в отдельную папку. Если уже скачали весь проект, используйте папку `browser-extension-render`.
 2. В Google Chrome откройте `chrome://extensions/`, включите **Режим разработчика** и нажмите **Загрузить распакованное расширение**. Выберите папку, в которой лежит `manifest.json`. Оставьте её на компьютере, пока пользуетесь расширением.
 3. В том же профиле Chrome откройте [PriceMatch на Render](https://pricematch-web-s7s4.onrender.com/). Зарегистрируйтесь и войдите. Если сайт уже открыт, обновите вкладку.
 4. На странице поиска проверьте надпись **«Расширение подключено»**. Введите `Logitech G502 HERO` или ссылку на товар Ozon или Wildberries и нажмите **«Сравнить»**. Дождитесь завершения поиска, не закрывая вкладки маркетплейсов.
 
 Если сайт не видит расширение, проверьте на странице `chrome://extensions/`, что включена версия **PriceMatch · pricematch-web-s7s4.onrender.com** и ей разрешён доступ к сайту и маркетплейсам. Обновите PriceMatch. Папка `browser-extension` предназначена только для локального запуска.
+
+Если Wildberries откроет вкладку с проверкой, пройдите её вручную и дождитесь завершения поиска. При обновлении расширения замените файлы в его папке, нажмите «Обновить» на карточке расширения в `chrome://extensions/` и перезагрузите страницу PriceMatch.
 
 ## Локальный запуск на Windows
 
