@@ -7,14 +7,13 @@ from urllib.parse import urlencode
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
+import httpx
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.api.auth import get_current_user
-from app.core.database import Base, get_db
-from app.main import app
+from app.core.database import Base
+from app.wsgi import application
 from app.models import Offer, PriceHistory, PriceSnapshot, Product, SearchJob, User
 from app.schemas.search import SearchRequest
 from app.scrapers.parser_service import ParserService
@@ -66,8 +65,8 @@ def job_client(tmp_path, monkeypatch):
         return db
 
     user = SimpleNamespace(id=1)
-    monkeypatch.setitem(app.dependency_overrides, get_db, request_session)
-    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)
+    monkeypatch.setattr("app.core.database.get_db", request_session)
+    monkeypatch.setattr("app.web.Bearer.__call__", lambda self,request: user)
     monkeypatch.setattr(jobs, "SessionLocal", worker_session)
     monkeypatch.setenv("PRICEMATCH_SCRAPER_MODE", "demo")
     monkeypatch.setenv("PRICEMATCH_CASES_DIR", str(tmp_path))
@@ -75,7 +74,7 @@ def job_client(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("Учебный режим не должен обращаться к сети")
     monkeypatch.setattr(httpx, "AsyncClient", forbidden)
-    with TestClient(app) as client:
+    with httpx.Client(transport=httpx.WSGITransport(app=application),base_url="http://testserver") as client:
         yield client, factory, tmp_path, user, opened
     engine.dispose()
 

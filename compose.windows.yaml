@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: pricematch_test
+      POSTGRES_USER: pm_local
+      POSTGRES_PASSWORD: ${PM_LOCAL_PASS:?Run Start-PriceMatch.cmd}
+    volumes:
+      - django_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pm_local", "-d", "pricematch_test"]
+      interval: 3s
+      timeout: 5s
+      retries: 25
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      args:
+        WITH_CHROMIUM: "${PM_CHROMIUM:-1}"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://pm_local:${PM_LOCAL_PASS}@db:5432/pricematch_test
+      SECRET_KEY: ${PM_LOCAL_SECRET:?Run Start-PriceMatch.cmd}
+      TZ: Europe/Moscow
+    ports:
+      - "127.0.0.1:5174:10000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; assert urlopen('http://127.0.0.1:10000/ready',timeout=5).status==200; assert b'id=\"root\"' in urlopen('http://127.0.0.1:10000/',timeout=5).read()"]
+      interval: 5s
+      timeout: 12s
+      retries: 24
+      start_period: 15s
+volumes:
+  django_data:

@@ -3,13 +3,13 @@ import unittest
 from decimal import Decimal
 from types import SimpleNamespace
 import pytest
-from fastapi.testclient import TestClient
+import httpx
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.core.database import Base, get_db
+from app.core.database import Base
 from app.core.security import create_access_token, hash_password
-from app.main import app
+from app.wsgi import application
 from app.models import User, AdminLog
 from app.scrapers.catalog import parse_search_html
 from app.scrapers.ozon import OzonScraper
@@ -48,7 +48,7 @@ def site(tmp_path, monkeypatch):
     def session():
         with factory() as db:
             yield db
-    monkeypatch.setitem(app.dependency_overrides, get_db, session)
+    monkeypatch.setattr("app.core.database.get_db", session)
     monkeypatch.setattr(jobs, "SessionLocal", factory)
     monkeypatch.delenv("PRICEMATCH_SCRAPER_MODE", raising=False)
     with factory() as db:
@@ -57,7 +57,7 @@ def site(tmp_path, monkeypatch):
             db.add(User(id=i, username=f"user{i}", email=f"u{i}@example.com",
                         is_admin=i == 1, hashed_password=hashed))
         db.commit()
-    with TestClient(app, base_url="http://testserver/api/v1/") as c:
+    with httpx.Client(transport=httpx.WSGITransport(app=application), base_url="http://testserver/api/v1/") as c:
         def headers(uid):
             return {"Authorization": "Bearer " + create_access_token({"sub":str(uid), "ver":0})}
         yield SimpleNamespace(c=c, a=headers(1), u=headers(2), other=headers(3), db=factory)
@@ -146,3 +146,41 @@ def test_registration_cannot_grant_admin(site):
     result = site.c.post("auth/register", json={"username":"testAdmin", "email":"test-admin@example.com",
                                                 "password":"test1234", "is_admin":True})
     assert result.status_code == 201 and not result.json()["is_admin"]
+
+
+def test_password_rotation(site):
+    c = site.c
+    change = {"current_password": "local123", "new_password": "другая фраза 24"}
+    endpoint = "auth/change-password"
+    assert c.post(endpoint, json=change).status_code == 401
+    result = c.post(endpoint, headers=site.a, json=change)
+    assert result.status_code == 200
+    fresh = {"Authorization": "Bearer " + result.json()["access_token"]}
+    assert c.get("auth/me", headers=site.a).status_code == 401
+    assert c.get("admin", headers=fresh).status_code == 200
+    profile = c.get("auth/me", headers=fresh).json()
+    assert profile["created_at"] and "hashed_password" not in profile
+    assert c.get("auth/me", headers=site.u).status_code == 200
+    creds = {"username": "user1", "password": "local123"}
+    assert c.post("auth/login", json=creds).status_code == 401
+    creds["password"] = change["new_password"]
+    assert c.post("auth/login", json=creds).status_code == 200
+
+
+def test_rejected_password_change_preserves_session(site):
+    for current, new in [("bad", "another1"), ("local123", "short"), ("local123", "local123"),
+                         ("local123", "ю" * 37), ("local123", " " * 8)]:
+        result = site.c.post("auth/change-password", headers=site.u,
+                             json={"current_password": current, "new_password": new})
+        assert result.status_code == 400
+        assert new not in result.text
+    assert site.c.get("auth/me", headers=site.u).status_code == 200
+
+def test_product_matching_route(site):
+    data={"name":"Test Keyboard K101"}
+    c=site.c
+    result=c.post("products/",headers=site.u,json=data)
+    assert result.status_code==201
+    match=c.post("products/matching",headers=site.u,json=data)
+    assert match.status_code==200
+    assert match.json()["matches"][0]["product"]["id"]==result.json()["id"]

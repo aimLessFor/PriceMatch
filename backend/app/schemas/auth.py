@@ -1,4 +1,6 @@
-from pydantic import BaseModel, ConfigDict, EmailStr
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, SecretStr
 
 
 class UserRegister(BaseModel):
@@ -12,10 +14,16 @@ class UserLogin(BaseModel):
     password: str
 
 
+class PasswordChange(BaseModel):
+    current_password: SecretStr
+    new_password: SecretStr
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    created_at: datetime | None = None
     is_admin: bool
     username: str
     email: EmailStr

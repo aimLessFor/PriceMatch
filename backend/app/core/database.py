@@ -22,7 +22,6 @@ SessionLocal = sessionmaker(
 class Base(DeclarativeBase):
     pass
 
-# Зависимость для FastAPI
 def get_db():
     db = SessionLocal()
 

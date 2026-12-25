@@ -283,12 +283,11 @@ def test_search_redirect_path_is_rejected_before_following(monkeypatch):
 
 
 def test_search_input_api_returns_pair_without_second_url(demo_catalog, monkeypatch):
-    from fastapi.testclient import TestClient
-    from app.api.auth import get_current_user
-    from app.main import app
+    import httpx
+    from app.wsgi import application
 
-    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: object())
-    with TestClient(app) as client:
+    monkeypatch.setattr("app.web.Bearer.__call__", lambda self,request: object())
+    with httpx.Client(transport=httpx.WSGITransport(app=application),base_url="http://testserver") as client:
         response = client.post("/api/v1/scraping/search", json={"text_or_url": WB})
         assert response.status_code == 200
         data = response.json()

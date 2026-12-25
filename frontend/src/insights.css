@@ -1,0 +1,415 @@
+.row-analysis {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.row-analysis a,
+.demo-link,
+.stat-link,
+.insights-page .back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--link);
+  font-size: 13px;
+  font-weight: 500;
+  justify-self: start;
+}
+.row-analysis a:hover,
+.demo-link:hover,
+.stat-link:hover {
+  text-decoration: underline;
+}
+.stat-link {
+  display: flex;
+  width: fit-content;
+  margin-top: 3px;
+}
+.demo-link {
+  margin-top: 22px;
+  border-radius: 20px;
+  padding: 5px 10px;
+  background: color-mix(in srgb, var(--canvas) 80%, transparent);
+}
+.insights-page {
+  width: min(1040px, 100%);
+  margin: 0 auto 34px;
+  font-variant-numeric: tabular-nums;
+}
+.insights-page .back {
+  font-size: 14px;
+}
+.report-heading,
+.report-meta,
+.offer-stats header,
+.current-price,
+.plot-panel header,
+.plot-panel header > div,
+.plot-panel footer,
+.conclusion,
+.legend,
+.plot-area output > span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.report-heading,
+.offer-stats header,
+.plot-panel header,
+.plot-panel footer,
+.plot-area output > span {
+  justify-content: space-between;
+}
+.report-heading {
+  margin-bottom: 24px;
+  align-items: end;
+}
+.report-meta,
+.offer-stat small,
+.conclusion p,
+.plot-panel footer,
+.data-notes p,
+.empty-plot,
+.offer-stat dt {
+  color: var(--muted);
+  font-size: 14px;
+}
+.report-meta {
+  margin-bottom: 10px;
+}
+.report-meta b,
+.rating {
+  font-size: 12px;
+  padding: 5px 11px;
+  border-radius: 24px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--link);
+  background: var(--tint);
+}
+.offer-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  gap: 16px;
+}
+.offer-stat,
+.plot-panel {
+  padding: 24px 28px;
+}
+.offer-stat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.legend {
+  gap: 8px;
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.legend:before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--series);
+  border-radius: 50%;
+}
+.insights-page .ozon {
+  --series: #1871f6;
+}
+.insights-page .wildberries {
+  --series: #bd33d6;
+}
+[data-theme="dark"] .insights-page .ozon {
+  --series: #61a1ff;
+}
+[data-theme="dark"] .insights-page .wildberries {
+  --series: #ef83ff;
+}
+.rating.good {
+  background: var(--positive-bg);
+  color: var(--positive);
+}
+.rating.high,
+.rating.stale,
+.rating.unavailable {
+  background: color-mix(in srgb, var(--bad) 10%, var(--card));
+  color: var(--bad);
+}
+.rating.few {
+  color: var(--muted);
+  background: var(--field);
+}
+.offer-stat h2 {
+  font-size: 16px;
+  letter-spacing: -0.015em;
+  line-height: 1.4;
+  margin: 16px 0 7px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.current-price b {
+  font-size: clamp(29px, 3vw, 39px);
+  line-height: 1.25;
+  letter-spacing: -0.055em;
+}
+.current-price span {
+  font-size: 14px;
+  color: var(--muted);
+}
+.current-price .drop {
+  color: var(--positive);
+}
+.current-price .rise {
+  color: var(--bad);
+}
+.offer-stat small {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.offer-stat dl {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 18px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.offer-stat dd {
+  margin: 4px 0 0;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  font-size: 17px;
+}
+.conclusion {
+  background: var(--tint);
+  padding: 16px 24px;
+  border-radius: 18px;
+  margin-top: 16px;
+  flex-wrap: nowrap;
+}
+.conclusion > span {
+  color: var(--link);
+  display: grid;
+  place-items: center;
+}
+.conclusion strong {
+  font-size: 17px;
+  letter-spacing: -0.025em;
+}
+.conclusion p {
+  margin-top: 2px;
+}
+.plot-panel {
+  margin-top: 16px;
+}
+.plot-panel header > div {
+  gap: 20px;
+}
+.plot-panel .legend {
+  font-size: 14px;
+}
+.month-chart {
+  margin: 30px 21px 48px 98px;
+}
+.plot-area {
+  position: relative;
+  cursor: crosshair;
+  height: clamp(170px, 19vw, 236px);
+  touch-action: pan-y;
+  font-size: 12px;
+  color: var(--muted);
+}
+.plot-area:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 7px;
+}
+.tick,
+.series,
+.series svg,
+.series i,
+.day-tick,
+.crosshair,
+.plot-area output {
+  position: absolute;
+  pointer-events: none;
+}
+.tick {
+  width: 100%;
+  border-top: 1px dashed var(--line);
+}
+.tick span {
+  position: absolute;
+  right: calc(100% + 15px);
+  transform: translateY(-55%);
+  white-space: nowrap;
+}
+.series,
+.series svg {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--series);
+}
+.series i {
+  transform: translate(-50%, -50%);
+  background: var(--series);
+  border: 1.5px solid var(--card);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.series i.active {
+  width: 13px;
+  height: 13px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--series) 14%, transparent);
+}
+.day-tick {
+  top: calc(100% + 13px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.crosshair {
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--muted);
+}
+.plot-area output {
+  top: 2%;
+  color: var(--text);
+  background: var(--card);
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 5px 24px #121e4617;
+  display: grid;
+  gap: 8px;
+}
+.plot-area output > span,
+.plot-area output .legend {
+  font-size: 13px;
+}
+.plot-panel footer {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.empty-plot {
+  padding-block: 26px;
+}
+.data-notes {
+  margin-top: 12px;
+  padding: 18px 26px;
+  border-radius: 18px;
+}
+.data-notes summary {
+  font-weight: 500;
+  cursor: pointer;
+}
+.data-notes p,
+.data-notes table {
+  margin-top: 12px;
+}
+.data-notes table {
+  border-collapse: collapse;
+  font-size: 14px;
+  width: 100%;
+  text-align: right;
+}
+.data-notes td,
+.data-notes th {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.data-notes tr > :first-child {
+  text-align: left;
+}
+@media (max-width: 760px) {
+  .row-analysis {
+    gap: 4px;
+  }
+  .insights-page .buyer-panel {
+    padding: 18px;
+  }
+  .insights-page .report-heading {
+    align-items: start;
+  }
+  .offer-stat header {
+    gap: 6px;
+  }
+  .offer-stat dl {
+    gap: 9px;
+  }
+  .offer-stat dt {
+    font-size: 12px;
+  }
+  .offer-stat dd {
+    font-size: 15px;
+  }
+  .conclusion {
+    padding: 14px 16px;
+  }
+  .conclusion > span {
+    display: none;
+  }
+  .month-chart {
+    margin-left: 76px;
+    margin-right: 14px;
+  }
+  .tick span {
+    right: calc(100% + 9px);
+  }
+  .plot-area {
+    font-size: 11px;
+  }
+  .plot-panel header h2 {
+    font-size: 21px;
+  }
+  .plot-panel footer {
+    gap: 5px;
+  }
+  .plot-panel .legend {
+    font-size: 13px;
+  }
+  .day-tick:nth-last-of-type(2),
+  .day-tick:nth-last-of-type(4) {
+    display: none;
+  }
+  .data-notes table {
+    font-size: 12px;
+  }
+  .series i {
+    height: 6px;
+    width: 6px;
+    border-width: 1px;
+  }
+  .current-price {
+    gap: 5px 10px;
+  }
+}
+@media (max-width: 380px) {
+  .insights-page .buyer-panel {
+    padding: 14px;
+  }
+  .offer-stat dd {
+    font-size: 14px;
+  }
+  .plot-area output {
+    padding: 6px;
+  }
+  .plot-area output > span,
+  .plot-area output .legend {
+    font-size: 11px;
+  }
+  .report-meta {
+    gap: 5px;
+    font-size: 13px;
+  }
+}
+.period-picker { display:flex; gap:4px; padding:4px; border-radius:14px; background:#e9effa; width:fit-content; margin:16px 0; }
+.period-picker button { background:transparent; color:#344769; padding:9px 16px; border:0; border-radius:10px; cursor:pointer; font:inherit; }
+.period-picker button[aria-pressed=true] { background:#1558c7; color:white; }

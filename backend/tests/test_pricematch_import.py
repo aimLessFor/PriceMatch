@@ -47,9 +47,9 @@ def test_unavailable():
 def test_import_and_link(tmp_path, monkeypatch):
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
-    from fastapi.testclient import TestClient
-    from app.main import app
-    from app.core.database import Base, get_db
+    import httpx
+    from app.wsgi import application
+    from app.core.database import Base
     from app.models import Offer, PriceHistory
     from app.services.scraping_service import save_parsed_product
     engine = create_engine("sqlite:///" + str(tmp_path / "test.db"))
@@ -57,7 +57,7 @@ def test_import_and_link(tmp_path, monkeypatch):
     def session():
         with Session(engine) as db:
             yield db
-    monkeypatch.setitem(app.dependency_overrides, get_db, session)
+    monkeypatch.setattr("app.core.database.get_db", session)
     with Session(engine) as db:
         def save(price):
             return save_parsed_product(db, OzonScraper().parse_html(html(item(price)), URL)[0])
@@ -71,10 +71,9 @@ def test_import_and_link(tmp_path, monkeypatch):
         assert db.query(PriceHistory).count() == 2
         second = save_parsed_product(db, WildberriesScraper().parse_html(html(item(4490,"999999")), WB)[0])
         oid = second.id
-    from app.api.auth import get_current_user
     from types import SimpleNamespace
-    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: SimpleNamespace(is_admin=True))
-    with TestClient(app) as client:
+    monkeypatch.setattr("app.web.Bearer.__call__", lambda self,request: SimpleNamespace(is_admin=True))
+    with httpx.Client(transport=httpx.WSGITransport(app=application),base_url="http://testserver") as client:
         for _ in range(2):
             assert client.post(f"/api/v1/products/{pid}/offers/{oid}/link").status_code == 200
         data = client.get(f"/api/v1/products/{pid}/comparison").json()

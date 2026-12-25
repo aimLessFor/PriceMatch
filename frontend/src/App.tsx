@@ -1,3 +1,5 @@
+import Insights from "./Insights";
+import { Link } from "react-router-dom";
 import { useMemo, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useLocation } from "react-router-dom";
@@ -291,7 +293,7 @@ function HistoryPanel({ view }: { view: HistoryView }) {
 
 function Dashboard() {
   const navigate = useNavigate();
-  const path = useLocation().pathname;
+  const { pathname: path, search } = useLocation();
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [path]);
@@ -510,7 +512,12 @@ function Dashboard() {
   const remaining = rows.length - amount;
   const active = busy && (!job || isActive(job));
   const mode = job?.request.mode;
-  const onSearch = path !== "/account" && path !== "/admin" && path !== "/catalog" && path !== "/saved";
+  const onSearch =
+    path !== "/compare" &&
+    path !== "/account" &&
+    path !== "/admin" &&
+    path !== "/catalog" &&
+    path !== "/saved";
   const hasFilters = onlyBoth || refresh || !!(minPrice || maxPrice);
   const sources = job?.result?.sources;
   const nav = [
@@ -603,7 +610,9 @@ function Dashboard() {
             <Icon name="back" />К профилю
           </button>
         )}
-        {path === "/account" ? (
+        {path === "/compare" ? (
+          <Insights key={search} />
+        ) : path === "/account" ? (
           user ? (
             <Account user={user} logout={logout} />
           ) : (
@@ -735,6 +744,13 @@ function Dashboard() {
                   ))}
                 </div>
               )}
+              {welcome && (
+                <Link className="demo-link" to="/compare?demo=true">
+                  <Icon name="trend" size={16} />
+                  Пример анализа за 30 дней
+                  <Icon name="next" size={14} />
+                </Link>
+              )}
             </section>
             {(error || saveError || job?.errors?.job || errors.length > 0) && (
               <div role="alert" className="pm-warning">
@@ -845,7 +861,22 @@ function Dashboard() {
                                 );
                               })}
                               <div className="pm-verdict">
-                                <Summary row={row} />
+                                <div className="row-analysis">
+                                  <Summary row={row} />
+                                  <Link
+                                    to={
+                                      "/compare?offer=" +
+                                      encodeURIComponent((row.ozon ?? row.wildberries)!.id) +
+                                      (row.ozon && row.wildberries
+                                        ? "&other=" + encodeURIComponent(row.wildberries.id)
+                                        : "") +
+                                      (row.kind !== "confirmed" ? "&uncertain=true" : "")
+                                    }
+                                  >
+                                    <Icon name="trend" size={15} />
+                                    Анализ цены
+                                  </Link>
+                                </div>
                                 <button
                                   className="icon-btn history-btn"
                                   onClick={() => void toggleHistory(row)}

@@ -3,11 +3,11 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from fastapi import HTTPException
+from app.web import ApiError as HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.api.scraping import ScrapingRequest, parse_product, validate_product_url
+from app.api.scraping import ScrapingRequest, parse_product_service as parse_product, validate_product_url
 from app.core.database import Base
 from app.models import Offer, PriceHistory, Product
 from app.scrapers.base import ParsedProduct

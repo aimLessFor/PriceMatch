@@ -1,3 +1,4 @@
+import {Link} from "react-router-dom";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError, apiFetch, detectMarketplace, importSnapshot, previewSnapshot } from "./api";
@@ -154,6 +155,8 @@ export function Shelves({ catalog }: { catalog: boolean }) {
       <small>Выбрано предложений · {picked.length}</small>
       <h2>{delta ? market(cheapest.marketplace) + " · " + rub(cheapest.price!) : "Цены одинаковые"}</h2>
       <span>{cheapest.title} · Разница между максимальной и минимальной ценой {rub(delta/100)} ({(delta/Number(expensive.price!)).toLocaleString("ru-RU",{maximumFractionDigits:1})}%)</span>
+      {picked.length===2&&picked[0].marketplace!==picked[1].marketplace&&picked[0].offer_id&&picked[1].offer_id&&
+      <Link className="stat-link" state={{from:"/saved"}} to={"/compare?offer="+picked[0].offer_id+"&other="+picked[1].offer_id}>Сравнить за 30 дней</Link>}
       <button className="pm-btn" onClick={()=>select([])}>Сбросить выбор</button>
     </section>}
     <section className="buyer-panel pm-box">
@@ -168,6 +171,7 @@ export function Shelves({ catalog }: { catalog: boolean }) {
           <strong>{i.url && i.url.startsWith("https://") && detectMarketplace(i.url) === i.marketplace ?
             <a href={i.url} target="_blank" rel="noopener noreferrer">{i.title} ↗</a> : i.title}</strong>
           {!catalog && i.offer_id && <small>При добавлении {rub(i.initial_price)} {i.reached && <b className="pm-good"> · Цель достигнута</b>}</small>}
+          {i.offer_id&&<Link className="stat-link" state={{from:catalog?"/catalog":"/saved"}} to={"/compare?offer="+encodeURIComponent(i.offer_id)}>Анализ цены</Link>}
         </div>
         <strong>{i.price == null ? "Нет в наличии" : rub(i.price)}</strong>
         {catalog ? <SaveButton id={i.offer_id!}/> : <>

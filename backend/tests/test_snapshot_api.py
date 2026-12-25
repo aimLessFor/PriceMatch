@@ -1,12 +1,11 @@
 import pytest
-from fastapi.testclient import TestClient
+import httpx
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app.api.auth import get_current_user
-from app.core.database import Base, get_db
-from app.main import app
+from app.core.database import Base
+from app.wsgi import application
 from app.models import Offer, PriceHistory, Product
 
 
@@ -25,15 +24,15 @@ def client_and_engine(monkeypatch):
         with Session(engine) as db:
             yield db
 
-    monkeypatch.setitem(app.dependency_overrides, get_db, get_test_db)
-    with TestClient(app) as client:
+    monkeypatch.setattr("app.core.database.get_db", get_test_db)
+    with httpx.Client(transport=httpx.WSGITransport(app=application),base_url="http://testserver") as client:
         yield client, engine
     engine.dispose()
 
 
 def test_snapshot_preview_and_save(client_and_engine, monkeypatch):
     client, engine = client_and_engine
-    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: object())
+    monkeypatch.setattr("app.web.Bearer.__call__", lambda self,request: object())
     payload = {"marketplace": "wildberries", "url": URL, "html": HTML}
     preview = client.post("/api/v1/scraping/import", json=payload)
     assert preview.status_code == 200
@@ -63,7 +62,7 @@ def test_snapshot_preview_and_save(client_and_engine, monkeypatch):
 ])
 def test_snapshot_rejects_invalid_data(client_and_engine, monkeypatch, url, html):
     client, engine = client_and_engine
-    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: object())
+    monkeypatch.setattr("app.web.Bearer.__call__", lambda self,request: object())
     response = client.post("/api/v1/scraping/import", json={"marketplace": "wildberries", "url": url, "html": html, "save": True})
     assert response.status_code in (400, 422)
     with Session(engine) as db:

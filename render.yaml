@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: pricematch-web
+    runtime: docker
+    branch: feature/migrate-to-django
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./deploy/Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: pricematch-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+databases:
+  - name: pricematch-db
+    plan: free
+    region: frankfurt
+    ipAllowList: []

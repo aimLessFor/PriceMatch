@@ -1,88 +1,106 @@
-import { useState } from "react";
-import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
-
-interface HistoryRecord { id: string; date: string; price: string | number }
-interface Props {
-  records: HistoryRecord[];
-  money: (price: string | number) => string;
-}
-
-const shortDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
-const fullDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short" });
-
-export default function PriceTrend({ records, money }: Props) {
-  const [selected, setSelected] = useState<number | null>(null);
-  const values = records.map(record => ({ ...record, value: Number(record.price), time: Date.parse(record.date) }))
-    .filter(record => Number.isFinite(record.value) && record.value > 0 && Number.isFinite(record.time))
-    .sort((a, b) => a.time - b.time);
-  if (!values.length) return null;
-  const first = values[0];
-  const last = values[values.length - 1];
-  if (values.length === 1) return <div className="trend"><strong>{money(first.value)}</strong>
-    <div className="buyer-muted">{fullDate.format(first.time)} · 1 проверка</div></div>;
-
-  const width = 300;
-  const height = 88;
-  const floor = Math.min(...values.map(record => record.value));
-  const ceiling = Math.max(...values.map(record => record.value));
-  const range = ceiling - floor;
-  const duration = last.time - first.time;
-  const points = values.map((record, index) => ({
-    x: 5 + (width - 10) * (duration ? (record.time - first.time) / duration : index / (values.length - 1)),
-    y: range ? 8 + (height - 16) * (ceiling - record.value) / range : height / 2,
-  }));
-  const change = Math.round((last.value - first.value) * 100) / 100;
-  const current = Math.min(selected ?? values.length - 1, values.length - 1);
-  const point = points[current];
-  const value = values[current];
-
-  function choose(event: PointerEvent<HTMLDivElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - rect.left) * width / Math.max(rect.width, 1);
-    let nearest = 0;
-    for (let i = 1; i < points.length; i++) {
-      if (Math.abs(points[i].x - x) <= Math.abs(points[nearest].x - x)) nearest = i;
-    }
-    setSelected(nearest);
-  }
-
-  function move(event: KeyboardEvent<HTMLDivElement>) {
-    let next = current;
-    if (event.key === "ArrowLeft" || event.key === "ArrowDown") next--;
-    else if (event.key === "ArrowRight" || event.key === "ArrowUp") next++;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = values.length - 1;
-    else return;
-    event.preventDefault();
-    setSelected(Math.max(0, Math.min(values.length - 1, next)));
-  }
-
+import { useState, type CSSProperties } from "react";
+import { trend, type Point } from "./analytics";
+const day = (stamp: number) =>
+  new Date(stamp).toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "numeric" });
+export default function PriceTrend({ records, money }: { records: Point[]; money: (n: number) => string }) {
+  const [index, show] = useState<number | null>(null);
+  const series = trend(records);
+  if (!series) return null;
+  const { points, min, max, change, first, last, line, positions } = series;
+  const display = (ts: number) =>
+    new Date(ts).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "medium" });
+  const sameDay = day(first.ts) === day(last.ts);
+  const stamp = (ts: number) => (sameDay ? new Date(ts).toLocaleTimeString("ru-RU") : day(ts));
+  const i = index === null ? points.length - 1 : Math.min(index, points.length - 1);
+  const selected = points[i],
+    marker = positions[i];
+  if (points.length === 1)
+    return <p>Одна проверка · {money(last.price)}. График появится после следующей проверки.</p>;
+  const inspect = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) * 400) / rect.width;
+    show(
+      positions.reduce((best, p, j) => (Math.abs(p.x - x) < Math.abs(positions[best].x - x) ? j : best), 0),
+    );
+  };
   return (
     <div className="trend">
-      <div className="axis"><strong>{money(last.value)}</strong>
-        <span className={change > 0 ? "rise" : change < 0 ? "pm-good" : "buyer-muted"}>
-          {change ? `${change > 0 ? "+" : "−"}${money(Math.abs(change))}` : "Цена без изменений"}
+      <div>
+        <strong className={change < 0 ? "pm-good" : change > 0 ? "rise" : ""}>
+          {change === 0 ? "Без изменений" : (change > 0 ? "+" : "−") + money(Math.abs(change))}
+        </strong>{" "}
+        с начала периода
+      </div>
+      <div
+        className="trend-plot"
+        role="slider"
+        aria-label="Цена по датам"
+        aria-valuemin={1}
+        aria-valuemax={points.length}
+        aria-valuenow={i + 1}
+        aria-valuetext={display(selected.ts) + " · " + money(selected.price)}
+        tabIndex={0}
+        onPointerMove={inspect}
+        onPointerDown={inspect}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") show(null);
+        }}
+        onFocus={() => show((v) => v ?? points.length - 1)}
+        onBlur={() => show(null)}
+        onKeyDown={(e) => {
+          const keys: Record<string, number> = {
+            ArrowLeft: i - 1,
+            ArrowDown: i - 1,
+            ArrowRight: i + 1,
+            ArrowUp: i + 1,
+            Home: 0,
+            End: points.length - 1,
+          };
+          if (e.key === "Escape") show(null);
+          if (Object.hasOwn(keys, e.key)) {
+            e.preventDefault();
+            show(Math.max(0, Math.min(points.length - 1, keys[e.key])));
+          }
+        }}
+      >
+        <svg
+          role="img"
+          aria-label={"Динамика цены от " + money(first.price) + " до " + money(last.price)}
+          viewBox="0 0 400 72"
+          preserveAspectRatio="none"
+        >
+          <polygon points={"2,72 " + line + " 398,72"} fill="currentColor" opacity=".08" />
+          <polyline
+            vectorEffect="non-scaling-stroke"
+            fill="none"
+            stroke="currentColor"
+            strokeLinejoin="round"
+            strokeWidth="2.5"
+            points={line}
+          />
+        </svg>
+        {index !== null && (
+          <>
+            <i style={{ left: marker.x / 4 + "%", "--at": (marker.y * 100) / 72 + "%" } as CSSProperties} />
+            <output style={marker.x > 200 ? { left: 0 } : { right: 0 }}>
+              {display(selected.ts)}
+              <b>{money(selected.price)}</b>
+            </output>
+          </>
+        )}
+      </div>
+      <div className="axis">
+        <span>{stamp(first.ts)}</span>
+        <span>{stamp(last.ts)}</span>
+      </div>
+      <div className="axis">
+        <span>
+          Мин. <b>{money(min)}</b>
+        </span>
+        <span>
+          Макс. <b>{money(max)}</b>
         </span>
       </div>
-      <div className="trend-plot" tabIndex={0} role="slider" aria-label="История цены, выбор проверки"
-        aria-valuemin={1} aria-valuemax={values.length} aria-valuenow={current + 1}
-        aria-valuetext={`${fullDate.format(value.time)} · ${money(value.value)}`}
-        onPointerMove={choose} onPointerDown={choose} onPointerLeave={() => setSelected(null)}
-        onFocus={() => setSelected(values.length - 1)} onBlur={() => setSelected(null)} onKeyDown={move}>
-        <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
-          <path d={`M0 ${height / 2}H${width}`} stroke="var(--line)" strokeDasharray="4 5" />
-          <polyline points={points.map(p => `${p.x},${p.y}`).join(" ")} fill="none"
-            stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-        </svg>
-        {selected !== null && <>
-          <i style={{ left: `${point.x / width * 100}%`, "--at": `${point.y / height * 100}%` } as CSSProperties} />
-          <output style={{ left: `${Math.min(76, Math.max(24, point.x / width * 100))}%`, transform: "translateX(-50%)" }}>
-            <b>{money(value.value)}</b>{fullDate.format(value.time)}
-          </output>
-        </>}
-      </div>
-      <div className="axis buyer-muted"><time dateTime={first.date}>{shortDate.format(first.time)}</time>
-        <time dateTime={last.date}>{shortDate.format(last.time)}</time></div>
     </div>
   );
 }

@@ -27,7 +27,8 @@ export function clearToken(): void {
 
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  binary = false
 ): Promise<T> {
   const token = getToken();
 
@@ -70,10 +71,11 @@ export async function apiFetch<T>(
     return undefined as T;
   }
 
-  return response.json() as Promise<T>;
+  return (binary ? response.blob() : response.json()) as Promise<T>;
 }
 
 export interface User {
+  created_at?: string | null;
   id: number;
   is_admin: boolean;
   username: string;
